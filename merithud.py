@@ -88,7 +88,7 @@ EVENTS = {
     "EngineerCraft", "Synthesis", "TechnologyBroker", "MissionCompleted",
     "EngineerContribution", "NavRouteClear", "UnderAttack", "Interdicted", "PowerplayRank",
 }
-EVENT_RE = re.compile(r'"event":"(\w+)"')
+EVENT_RE = re.compile(r'"event"\s*:\s*"(\w+)"')
 
 # Status.json flag bits
 FLAG_DOCKED = 1 << 0
@@ -1696,9 +1696,12 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
     app = QApplication(sys.argv)
     app.setApplicationName("MeritHUD")
     app.setWindowIcon(draw_icon(64))
+    shot = getattr(args, "screenshot", None)
     if config_mode:
         win = make_config_window(Overlay)
         win.show()
+        if shot:  # documentation screenshots
+            QTimer.singleShot(1500, lambda: (win.grab().save(shot), QApplication.quit()))
         app.exec()
         return
     if hasattr(signal, "SIGTERM"):
@@ -1706,6 +1709,8 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
         signal.signal(signal.SIGTERM, lambda *_: (write_session(state), sys.exit(0)))
     app.setQuitOnLastWindowClosed(False)  # hiding the panel must not end the program
     ov = Overlay()
+    if shot:  # documentation screenshots: the panel with its transparency
+        QTimer.singleShot(1500, lambda: (ov.tick(), ov.grab().save(shot), QApplication.quit()))
     ov.running = game_running() if args.wait else True
     ov._apply_visibility()
     if args.wait and not ov.running:
@@ -2027,8 +2032,9 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QListWidget {
 QListWidget::item { padding: 4px; }
 QSlider::groove:horizontal { height: 6px; background: #3a2200; }
 QSlider::handle:horizontal { background: #ff8c00; width: 14px; margin: -5px 0; }
-QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid #ff8c00; background: #1c1c1c; }
-QCheckBox::indicator:checked { background: #ff8c00; }
+QCheckBox::indicator, QListWidget::indicator {
+    width: 14px; height: 14px; border: 1px solid #ff8c00; background: #1c1c1c; }
+QCheckBox::indicator:checked, QListWidget::indicator:checked { background: #ff8c00; }
 """
 CONFIG_OPTS = argparse.Namespace()
 
@@ -2080,6 +2086,7 @@ def main() -> None:
     ap.add_argument("--sessions", action="store_true", help="print the session log and exit")
     ap.add_argument("--quit", action="store_true", help="stop the running overlay and exit")
     ap.add_argument("--once", action="store_true", help="print the current values and exit")
+    ap.add_argument("--screenshot", help=argparse.SUPPRESS)  # save a picture and quit (docs)
     args = ap.parse_args()
     migrate_old_name()
     if args.write_icon:

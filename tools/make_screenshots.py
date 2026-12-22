@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Render the README screenshots from a generated demo journal (no real player data).
+
+Usage: python3 tools/make_screenshots.py   ->   docs/*.png
+Needs PySide6. Runs headless (Qt offscreen platform).
+"""
+from __future__ import annotations
+
+import json
+import os
+import random
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCS = ROOT / "docs"
+POWER = "Aisling Duval"
+SYSTEM = "Nanomam"
+
+
+def ts(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def demo_journal(folder: Path) -> None:
+    """Write a believable journal, Status.json and NavRoute.json for a demo commander."""
+    rnd = random.Random(7)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    start = now - timedelta(hours=7, minutes=20)
+    ev: list[dict] = []
+
+    def add(t: datetime, name: str, **kw) -> None:
+        ev.append({"timestamp": ts(t), "event": name, **kw})
+
+    add(start, "Materials",
+        Raw=[{"Name": "germanium", "Count": 247}, {"Name": "iron", "Count": 120}],
+        Manufactured=[{"Name": "heatconductionwiring", "Name_Localised": "Heat Conduction Wiring",
+                       "Count": 188}],
+        Encoded=[{"Name": "shieldcyclerecordings", "Name_Localised": "Distorted Shield Cycle Recordings",
+                  "Count": 141}])
+    add(start, "LoadGame", Commander="Demo", Ship="anaconda")
+    add(start, "Loadout", Ship="anaconda", HullHealth=1.0, FuelCapacity={"Main": 64.0, "Reserve": 1.07},
+        Modules=[{"Slot": "Slot03_Size5", "Item": "int_fighterbay_size5_class1"}])
+    merits = 152_500
+    add(start, "Powerplay", Power=POWER, Rank=22, Merits=merits, TimePledged=40_000_000)
+    add(start, "NpcCrewRank", NpcCrewName="Kai Morrow", NpcCrewId=1, RankCombat=5)
+    add(start, "Location", StarSystem=SYSTEM, Powers=[POWER, "Zemina Torval"],
+        PowerplayState="Unoccupied",
+        PowerplayConflictProgress=[{"Power": POWER, "ConflictProgress": 0.9124},
+                                   {"Power": "Zemina Torval", "ConflictProgress": 0.3410}])
+    add(start + timedelta(minutes=3), "CrewLaunchFighter", Crew="Kai Morrow")
+    t = start + timedelta(minutes=10)
+    kills = 0
+    while t < now - timedelta(minutes=2):
+        # quieter hour in the middle, like a break
+        if not (start + timedelta(hours=3) < t < start + timedelta(hours=4)):
+            reward = rnd.choice([180_000, 260_000, 410_000, 650_000, 1_100_000])
+            add(t, "Bounty", Target="python", TotalReward=reward,
+                Rewards=[{"Faction": "Nanomam Free Alliance", "Reward": reward}])
+            gained = rnd.randint(70, 260)
+            merits += gained
+            add(t, "PowerplayMerits", Power=POWER, MeritsGained=gained, TotalMerits=merits)
+            kills += 1
+        t += timedelta(minutes=rnd.randint(3, 7))
+    for i, (name, loc) in enumerate([("iron", "Iron"), ("heatconductionwiring", "Heat Conduction Wiring"),
+                                     ("germanium", "Germanium")]):
+        add(now - timedelta(minutes=6 - i), "MaterialCollected", Category="Raw", Name=name,
+            Name_Localised=loc, Count=3)
+    add(now - timedelta(seconds=20), "ShipTargeted", TargetLocked=True, Ship="anaconda",
+        Ship_Localised="Anaconda", ScanStage=3, PilotName_Localised="Vex Harrow", PilotRank="Deadly",
+        ShieldHealth=37.5, HullHealth=81.0, Faction="Nanomam Crimson Gang", LegalStatus="Wanted",
+        Bounty=412_000)
+    name = f"Journal.{now.strftime('%Y-%m-%dT%H%M%S')}.01.log"
+    (folder / name).write_text("\n".join(json.dumps(e) for e in ev) + "\n", encoding="utf-8")
+
+    flags = (1 << 24) | (1 << 3) | (1 << 6)  # in main ship, shields up, hardpoints out
+    (folder / "Status.json").write_text(json.dumps(
+        {"timestamp": ts(now), "event": "Status", "Flags": flags, "Pips": [4, 2, 6],
+         "Fuel": {"FuelMain": 51.2, "FuelReservoir": 0.6}, "LegalState": "Clean"}))
+    (folder / "NavRoute.json").write_text(json.dumps({"timestamp": ts(now), "event": "NavRoute", "Route": [
+        {"StarSystem": SYSTEM, "StarClass": "K"}, {"StarSystem": "Lalande 4141", "StarClass": "M"},
+        {"StarSystem": "Wolf 406", "StarClass": "G"}]}))
+
+
+def shoot(journal: Path, cfg: Path, out: Path, *extra: str) -> None:
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=str(cfg),
+               XDG_DATA_HOME=str(cfg), APPDATA=str(cfg))
+    cmd = [sys.executable, str(ROOT / "merithud.py"), "--journal-dir", str(journal),
+           "--no-wait", "--no-sound", "--hotkey", "", "--screenshot", str(out), *extra]
+    subprocess.run(cmd, env=env, check=True, timeout=60)
+
+
+def space_background(w: int, h: int):
+    """A dark starfield with a planet rim, standing in for the game."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QRadialGradient
+    rnd = random.Random(3)
+    img = QImage(w, h, QImage.Format_ARGB32)
+    img.fill(QColor(4, 6, 14))
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    neb = QRadialGradient(QPointF(w * 0.3, h * 0.35), w * 0.5)
+    neb.setColorAt(0, QColor(60, 30, 90, 120))
+    neb.setColorAt(1, QColor(0, 0, 0, 0))
+    p.fillRect(img.rect(), neb)
+    for _ in range(700):
+        c = rnd.randint(120, 255)
+        p.setPen(QColor(c, c, min(255, c + 20), rnd.randint(80, 255)))
+        p.drawPoint(rnd.randint(0, w), rnd.randint(0, h))
+    planet = QRadialGradient(QPointF(w * 0.18, h * 1.25), h * 0.75)
+    planet.setColorAt(0.0, QColor(196, 120, 60))
+    planet.setColorAt(0.85, QColor(120, 60, 30))
+    planet.setColorAt(0.97, QColor(255, 190, 120))
+    planet.setColorAt(1.0, QColor(0, 0, 0, 0))
+    p.setPen(Qt.NoPen)
+    p.setBrush(planet)
+    p.drawEllipse(QPointF(w * 0.18, h * 1.25), h * 0.75, h * 0.75)
+    p.end()
+    return img
+
+
+def compose(overlay_png: Path, out: Path, w: int = 1280, h: int = 720) -> None:
+    from PySide6.QtGui import QImage, QPainter
+    bg = space_background(w, h)
+    ov = QImage(str(overlay_png))
+    p = QPainter(bg)
+    p.drawImage(w - ov.width() - 24, 24, ov)
+    p.end()
+    bg.save(str(out))
+
+
+def main() -> None:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QGuiApplication
+    _app = QGuiApplication([])
+    DOCS.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        journal, cfg = tmp / "journal", tmp / "cfg"
+        journal.mkdir()
+        cfg.mkdir()
+        demo_journal(journal)
+        full = tmp / "full.png"
+        shoot(journal, cfg, full, "--no-auto-hide", "--goal", "167000",
+              "--sections", "rank,week,system,combat,target,fighter,materials,route")
+        compose(full, DOCS / "overlay.png", h=760)
+        compact = tmp / "compact.png"
+        shoot(journal, cfg, compact, "--sections", "rank,system,combat", "--goal", "")
+        compose(compact, DOCS / "overlay-compact.png", w=900, h=360)
+        shoot(journal, cfg, DOCS / "settings.png", "--config",
+              "--sections", "rank,week,system,combat,target,materials")
+    print("wrote", ", ".join(str(p.relative_to(ROOT)) for p in sorted(DOCS.glob("*.png"))))
+
+
+if __name__ == "__main__":
+    main()

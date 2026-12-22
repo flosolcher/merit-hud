@@ -6,6 +6,14 @@ screen, styled like the in-game panels. It reads the game's journal plus `Status
 system you are in, unpaid bounties, your target, fighter, materials and route. Mouse clicks
 pass through it to the game.
 
+![MeritHUD over the game, all sections](docs/overlay.png)
+
+| Compact: rank, system, combat | Settings window with live preview |
+|---|---|
+| ![compact overlay](docs/overlay-compact.png) | ![settings window](docs/settings.png) |
+
+*Screenshots use a generated demo journal (`python3 tools/make_screenshots.py`).*
+
 ## Download
 
 Get the latest program from the **Releases** page of this repository:
