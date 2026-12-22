@@ -105,7 +105,7 @@ def load() -> list[dict]:
 def save(rows: list[dict]) -> None:
     rows = sorted(rows, key=lambda r: (r["cmdr"], r["timestamp"]))
     with DATA.open("w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=FIELDS)
+        w = csv.DictWriter(fh, fieldnames=FIELDS, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
 
