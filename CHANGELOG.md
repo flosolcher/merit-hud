@@ -2,6 +2,19 @@
 
 All notable changes to MeritHUD. Versions follow [semantic versioning](https://semver.org/).
 
+## [1.4.0] – 2026-12-22
+
+### Added
+- In-game overlay for exclusive fullscreen: `merithud.addon64`, a ReShade add-on that draws the
+  MeritHUD panel inside the game, in the same corner and with the same look. MeritHUD hands the
+  picture over on `127.0.0.1` (`--ingame`). Source in `reshade-addon/`.
+- Browser view (`--web`): the panel as a web page on `http://localhost:8765`. Pin it with the
+  Steam overlay's browser (works in exclusive fullscreen too) or open it on a phone or tablet
+  (`--web-lan`).
+- `--no-window` hides the desktop overlay window, for when only the in-game overlay or the
+  browser view is used.
+- Settings tab "Browser view" with all of these, and "Open browser view" in the tray menu.
+
 ## [1.3.0] – 2026-12-22
 
 ### Added

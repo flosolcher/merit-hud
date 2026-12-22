@@ -1,4 +1,4 @@
-# Builds the standalone programs for Windows and Linux.
+# Builds the standalone programs for Windows and Linux and the ReShade add-on.
 # - Push a tag like v1.0.0: builds both and publishes a GitHub Release with the downloads.
 # - "Run workflow" in the Actions tab: builds both and keeps them as workflow artifacts.
 name: build
@@ -77,9 +77,22 @@ jobs:
           name: merithud-linux
           path: dist/merithud-linux
 
+  addon:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the ReShade add-on (in-game overlay)
+        run: |
+          sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix
+          ./reshade-addon/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: merithud-addon
+          path: reshade-addon/dist/merithud.addon64
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux]
+    needs: [windows, linux, addon]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -94,11 +107,11 @@ jobs:
           chmod +x dist/merithud-linux
           # notes: the download hints plus this version's section of CHANGELOG.md
           {
-            echo "Download **merithud-windows.exe** (Windows 10/11) or **merithud-linux** (Debian 12+, Ubuntu 24.04+, Arch/Manjaro; run \`chmod +x merithud-linux\` first). Double-click it: the launcher starts the HUD, opens the settings and adds a menu entry. Set Elite to **borderless** mode."
+            echo "Download **merithud-windows.exe** (Windows 10/11) or **merithud-linux** (Debian 12+, Ubuntu 24.04+, Arch/Manjaro; run \`chmod +x merithud-linux\` first). Double-click it: the launcher starts the HUD, opens the settings and adds a menu entry. Set Elite to **borderless** mode, or for exclusive fullscreen use **merithud.addon64** (ReShade add-on, see the README) or the browser view."
             echo
             echo "Windows may warn about an unknown publisher (the program is not code-signed): **More info → Run anyway**."
             echo
             awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md
           } > notes.md
-          gh release create "${GITHUB_REF_NAME}" dist/merithud-windows.exe dist/merithud-linux \
+          gh release create "${GITHUB_REF_NAME}" dist/merithud-windows.exe dist/merithud-linux dist/merithud.addon64 \
             --title "MeritHUD ${GITHUB_REF_NAME}" --notes-file notes.md

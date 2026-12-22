@@ -15,13 +15,14 @@ import glob
 import json
 import os
 import re
+import struct
 import sys
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-__version__ = "1.3.0"  # the release build replaces this with the git tag
+__version__ = "1.4.0"  # the release build replaces this with the git tag
 REPO = "flosolcher/merit-hud"
 PRICES = None  # Prices(), created when online lookups are on
 POLL_MS = 1000
@@ -133,7 +134,9 @@ DEFAULTS = {"sections": list(SECTIONS), "bg_alpha": 0.45, "alpha": 1.0, "scale":
             "hotkey": "ctrl+shift+h", "auto_hide": True, "sound": True, "volume": 0.6,
             "bounty_limit": 50.0, "goal": "", "wait": True, "tick_hour": 7, "journal_dir": "",
             "goals": {}, "check_updates": True, "tray": True, "language": "auto",
-            "mode": "custom", "mode_hotkey": "ctrl+shift+m", "online": False, "max_distance": 40}
+            "mode": "custom", "mode_hotkey": "ctrl+shift+m", "online": False, "max_distance": 40,
+            "web": False, "web_port": 8765, "web_lan": False, "window": True,
+            "ingame": False}
 # Values kept separately for each commander (several accounts on one PC).
 CMDR_FIELDS = ["power", "merits", "session_start", "gains", "bounties", "hull", "crew",
                "crew_rank", "has_fighter_bay", "mats", "mat_names", "fuel_cap", "system",
@@ -298,6 +301,26 @@ DE = {
     "e.g. ctrl+shift+m (empty = off)": "z. B. ctrl+shift+m (leer = aus)",
     "Look up prices online (Spansh)": "Preise online abfragen (Spansh)",
     "Search radius": "Suchradius",
+    "Browser view": "Browser-Ansicht",
+    "Show the HUD as a web page": "HUD als Webseite anzeigen",
+    "Also for other devices in the network (phone, tablet)":
+        "Auch für andere Geräte im Netzwerk (Handy, Tablet)",
+    "Overlay window on the desktop": "Overlay-Fenster auf dem Bildschirm",
+    "Address": "Adresse",
+    "In-game overlay (ReShade add-on, for exclusive fullscreen)":
+        "Im-Spiel-Overlay (ReShade-Add-on, für exklusives Vollbild)",
+    "Draws the HUD inside the game itself, also in exclusive fullscreen. Needs ReShade with add-on support and merithud.addon64 next to the game (see the README). Turn off the overlay window above when you use it in borderless mode, or you see the HUD twice.":
+        "Zeichnet das HUD im Spiel selbst, auch im exklusiven Vollbild. Braucht ReShade mit "
+        "Add-on-Unterstützung und merithud.addon64 neben dem Spiel (siehe README). Im "
+        "randlosen Modus das Overlay-Fenster oben ausschalten, sonst ist das HUD doppelt da.",
+    "Open browser view": "Browser-Ansicht öffnen",
+    "For exclusive fullscreen, where no window can draw over the game: start the HUD, then in the game press Shift+Tab (Steam overlay), open the web browser, enter the address above and pin the window (pin icon, opacity slider). It then stays visible while you play. Or open the address on a phone or tablet: tick the network option, and allow MeritHUD in the Windows firewall when asked. Without the overlay window nothing is drawn over the desktop.":
+        "Für exklusives Vollbild, in dem kein Fenster über das Spiel zeichnen kann: HUD "
+        "starten, dann im Spiel Umschalt+Tab drücken (Steam-Overlay), den Webbrowser öffnen, "
+        "die Adresse oben eingeben und das Fenster anheften (Pin-Symbol, Deckkraft-Regler). "
+        "Es bleibt dann beim Spielen sichtbar. Oder die Adresse auf Handy oder Tablet öffnen: "
+        "die Netzwerk-Option anhaken und MeritHUD in der Windows-Firewall erlauben, wenn "
+        "gefragt. Ohne Overlay-Fenster wird nichts über den Bildschirm gezeichnet.",
     "Next mode key": "Taste nächster Modus",
     "My sections: the sections ticked under Sections. Powerplay, Architect, Trading and Mining "
     "show a fixed set for that activity, even when auto-hide would hide them.":
@@ -1817,6 +1840,129 @@ class Prices:
         return None
 
 
+WEB_PAGE = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>MeritHUD</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+img { display: block; width: 100vw; height: 100vh; object-fit: contain;
+      object-position: top center; }
+p { position: fixed; top: 0; left: 0; right: 0; margin: 1em; color: #ff8c00;
+    font: bold 14px sans-serif; text-align: center; display: none; }
+</style></head><body>
+<img id="hud" alt=""><p id="msg">MeritHUD is not running</p>
+<script>
+const img = document.getElementById("hud"), msg = document.getElementById("msg");
+let url = null;
+async function update() {
+  try {
+    const r = await fetch("panel.png?" + Date.now(), {cache: "no-store"});
+    if (!r.ok) throw new Error(r.status);
+    const next = URL.createObjectURL(await r.blob());
+    img.src = next;
+    if (url) URL.revokeObjectURL(url);
+    url = next;
+    msg.style.display = "none";
+  } catch (e) {
+    msg.style.display = "block";
+  }
+  setTimeout(update, 1000);
+}
+update();
+</script></body></html>
+"""
+
+
+def lan_ip() -> str:
+    """This PC's address in the home network (no packet is sent)."""
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("10.255.255.255", 1))
+            return sock.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def web_urls(opt) -> list[str]:
+    urls = [f"http://localhost:{opt.web_port}/"]
+    if opt.web_lan:
+        urls.append(f"http://{lan_ip()}:{opt.web_port}/")
+    return urls
+
+
+class WebView:
+    """Serves the HUD panel as a picture to a browser: the Steam overlay's pinned browser
+    (works in exclusive fullscreen), a phone, a tablet or a second PC."""
+
+    def __init__(self) -> None:
+        import threading
+        self.lock = threading.Lock()
+        self.png = b""
+        self.rgba = b""  # header + raw pixels for the ReShade add-on (in-game overlay)
+        self.last_request = 0.0
+        self.server = None
+        self.error = ""
+
+    def wanted(self) -> bool:
+        """A browser asked for the panel recently: worth drawing it."""
+        return self.server is not None and time.time() - self.last_request < 10
+
+    def set_png(self, data: bytes, rgba: bytes = b"") -> None:
+        with self.lock:
+            self.png, self.rgba = data, rgba
+
+    def start(self, port: int, lan: bool) -> str:
+        """Start serving; returns an error text, or '' on success."""
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        view = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                route = self.path.split("?")[0]
+                if route in ("/", "/index.html"):
+                    body, ctype = WEB_PAGE.encode(), "text/html; charset=utf-8"
+                elif route in ("/panel.png", "/panel.rgba"):
+                    view.last_request = time.time()
+                    with view.lock:
+                        body = view.png if route == "/panel.png" else view.rgba
+                    if not body:  # the first picture is drawn within a second
+                        self.send_error(503)
+                        return
+                    ctype = "image/png" if route == "/panel.png" else "application/octet-stream"
+                else:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_a) -> None:
+                pass
+
+        try:
+            server = ThreadingHTTPServer(("0.0.0.0" if lan else "127.0.0.1", port), Handler)
+        except OSError as e:
+            self.error = f"browser view: port {port} not available ({e.strerror or e})"
+            return self.error
+        server.daemon_threads = True
+        self.server = server
+        self.error = ""
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return ""
+
+    def stop(self) -> None:
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+        self.set_png(b"")
+
+
 def _http_get(url: str, post: bytes | None = None) -> bytes:
     import urllib.request
     req = urllib.request.Request(url, data=post, headers={
@@ -1849,6 +1995,10 @@ def apply_settings(opt, cfg: dict) -> None:
     globals()["LANG"] = lang
     if not isinstance(opt.goals, dict):
         opt.goals = {}
+    try:
+        opt.web_port = min(max(int(opt.web_port), 1024), 65535)
+    except (TypeError, ValueError):
+        opt.web_port = DEFAULTS["web_port"]
 
 
 def settings_dict(opt) -> dict:
@@ -1891,8 +2041,8 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
     import signal
     import tempfile
     import threading
-    from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QUrl
-    from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen, QPolygonF
+    from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt, QTimer, QUrl
+    from PySide6.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter, QPen, QPolygonF
     from PySide6.QtWidgets import QApplication, QWidget
 
     orange = QColor("#ff8c00")
@@ -1951,6 +2101,8 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             self.prev_shields: bool | None = None
             self.bounty_warned = state.unpaid() >= self._limit()
             self.cfg_mtime = self._cfg_mtime()
+            self.web = WebView()
+            self.web_cfg = None
             self._init_sounds()
             self.refresh()
             timer = QTimer(self)
@@ -1974,7 +2126,44 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             self.w = int(330 * self.s)
             self.setWindowOpacity(args.alpha)
             self._relayout(force=True)
+            if not self.preview:
+                self._sync_web()
             self.update()
+
+        def _sync_web(self) -> None:
+            """Start, stop or move the browser view after a settings change."""
+            want = (int(args.web_port), bool(args.web and args.web_lan)) \
+                if args.web or args.ingame else None
+            if want == self.web_cfg:
+                return
+            self.web.stop()
+            self.web_cfg = want
+            if want:
+                err = self.web.start(*want)
+                info = ("browser view: " + ", ".join(web_urls(args))) if args.web \
+                    else f"in-game overlay feed on port {want[0]}"
+                print(err or info, file=sys.stderr)
+
+        def _render_web(self) -> None:
+            """Draw the panel into a PNG for the browser view (twice the size: sharp on
+            phones and when the browser enlarges it)."""
+            ratio = 2
+            h = self.height()
+            img = QImage(self.w * ratio, h * ratio, QImage.Format_ARGB32_Premultiplied)
+            img.setDevicePixelRatio(ratio)
+            img.fill(Qt.transparent)
+            p = QPainter(img)
+            self.paint(p, h)
+            p.end()
+            buf = QBuffer()
+            buf.open(QIODevice.WriteOnly)
+            img.save(buf, "PNG")
+            # the same picture as raw pixels for the ReShade add-on, with where to draw it
+            raw = img.convertToFormat(QImage.Format_RGBA8888)
+            head = struct.pack("<4sIIIIIiiifI", b"MHUD", 1, raw.width(), raw.height(), self.w, h,
+                               CORNERS.index(args.corner), args.margin_x, args.margin_y,
+                               float(args.alpha), 0 if self.user_hidden else 1)
+            self.web.set_png(bytes(buf.data()), head + bytes(raw.constBits()))
 
         @staticmethod
         def _cfg_mtime() -> float:
@@ -2059,7 +2248,8 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
                 self._apply_visibility()
 
         def _apply_visibility(self) -> None:
-            want = self.preview or ((self.running or not args.wait) and not self.user_hidden)
+            want = self.preview or (args.window and (self.running or not args.wait)
+                                    and not self.user_hidden)
             if want and not self.isVisible():
                 self.show()
             elif not want and self.isVisible():
@@ -2197,6 +2387,9 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             self._check_game()
             self._apply_visibility()
             self._sound_checks()
+            if self.web.wanted():
+                self._relayout()
+                self._render_web()
             if not self.isVisible():
                 return
             self._relayout()
@@ -2254,8 +2447,13 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
 
         # -- frame
         def paintEvent(self, _e) -> None:
-            s, w, h = self.s, self.w, self.height()
             p = QPainter(self)
+            self.paint(p, self.height())
+            p.end()
+
+        def paint(self, p: QPainter, h: int) -> None:
+            """Draw the whole panel (the window, or the browser view's picture)."""
+            s, w = self.s, self.w
             p.setRenderHint(QPainter.Antialiasing)
             k = 14 * s
             poly = QPolygonF([QPointF(k, 0), QPointF(w - 1, 0), QPointF(w - 1, h - 1 - k),
@@ -2279,7 +2477,6 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             elif time.time() - self.mode_flash < 4:
                 label = MODE_NAMES[args.mode].upper()
                 self.text(p, w / 2, h - 15 * s, f"MODE · {label}", 7, orange_hi, "c", True)
-            p.end()
 
         # -- sections
         def draw_rank(self, p, top) -> None:
@@ -2735,6 +2932,7 @@ def make_config_window(overlay_cls, state):
             tabs.addTab(self._position_tab(), tr("Position && look"))
             tabs.addTab(self._behaviour_tab(), tr("Behaviour"))
             tabs.addTab(self._modes_tab(), tr("Modes"))
+            tabs.addTab(self._web_tab(), tr("Browser view"))
             tabs.addTab(self._journal_tab(), tr("Journal"))
             save, cancel, reset = QPushButton(tr("Save")), QPushButton(tr("Cancel")), \
                 QPushButton(tr("Defaults"))
@@ -2850,6 +3048,49 @@ def make_config_window(overlay_cls, state):
             self.online.toggled.connect(self._collect)
             self.maxly.valueChanged.connect(self._collect)
             self.mode_key.textChanged.connect(self._collect)
+            return w
+
+        def _web_tab(self) -> QWidget:
+            w = QWidget()
+            f = QFormLayout(w)
+            self.web_cb = QCheckBox(tr("Show the HUD as a web page"))
+            self.web_port = QSpinBox()
+            self.web_port.setRange(1024, 65535)
+            self.web_port.setGroupSeparatorShown(False)
+            self.web_lan = QCheckBox(tr("Also for other devices in the network (phone, tablet)"))
+            self.window_cb = QCheckBox(tr("Overlay window on the desktop"))
+            self.ingame_cb = QCheckBox(tr("In-game overlay (ReShade add-on, for exclusive fullscreen)"))
+            self.web_url = QLabel()
+            self.web_url.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            f.addRow("", self.web_cb)
+            f.addRow(tr("Port"), self.web_port)
+            f.addRow("", self.web_lan)
+            f.addRow(tr("Address"), self.web_url)
+            f.addRow("", self.window_cb)
+            f.addRow("", self.ingame_cb)
+            ingame_hint = QLabel(tr(
+                "Draws the HUD inside the game itself, also in exclusive fullscreen. Needs "
+                "ReShade with add-on support and merithud.addon64 next to the game (see the "
+                "README). Turn off the overlay window above when you use it in borderless "
+                "mode, or you see the HUD twice."))
+            ingame_hint.setWordWrap(True)
+            ingame_hint.setObjectName("hint")
+            f.addRow("", ingame_hint)
+            hint = QLabel(tr(
+                "For exclusive fullscreen, where no window can draw over the game: start the "
+                "HUD, then in the game press Shift+Tab (Steam overlay), open the web browser, "
+                "enter the address above and pin the window (pin icon, opacity slider). It then "
+                "stays visible while you play. Or open the address on a phone or tablet: tick "
+                "the network option, and allow MeritHUD in the Windows firewall when asked. "
+                "Without the overlay window nothing is drawn over the desktop."))
+            hint.setWordWrap(True)
+            hint.setObjectName("hint")
+            f.addRow("", hint)
+            self.web_cb.toggled.connect(self._collect)
+            self.web_port.valueChanged.connect(self._collect)
+            self.web_lan.toggled.connect(self._collect)
+            self.window_cb.toggled.connect(self._collect)
+            self.ingame_cb.toggled.connect(self._collect)
             return w
 
         def _behaviour_tab(self) -> QWidget:
@@ -2979,6 +3220,11 @@ def make_config_window(overlay_cls, state):
             self.mode_key.setText(opt.mode_hotkey or "")
             self.online.setChecked(bool(opt.online))
             self.maxly.setValue(int(opt.max_distance))
+            self.web_cb.setChecked(bool(opt.web))
+            self.web_port.setValue(int(opt.web_port))
+            self.web_lan.setChecked(bool(opt.web_lan))
+            self.window_cb.setChecked(bool(opt.window))
+            self.ingame_cb.setChecked(bool(opt.ingame))
             self.loading = False
             self._journal_changed()
             self._collect()
@@ -3017,6 +3263,14 @@ def make_config_window(overlay_cls, state):
             opt.mode_hotkey = self.mode_key.text().strip()
             opt.online = self.online.isChecked()
             opt.max_distance = self.maxly.value()
+            opt.web = self.web_cb.isChecked()
+            opt.web_port = self.web_port.value()
+            opt.web_lan = self.web_lan.isChecked()
+            opt.window = self.window_cb.isChecked()
+            opt.ingame = self.ingame_cb.isChecked()
+            for wd in (self.web_port, self.web_lan):
+                wd.setEnabled(opt.web)
+            self.web_url.setText("\n".join(web_urls(opt)) if opt.web else "–")
             self.preview.refresh()
 
         _sections_changed = _collect
@@ -3082,8 +3336,8 @@ def make_config_window(overlay_cls, state):
 
 def make_tray(ov, app, state):
     """Tray icon of the running HUD: show/hide, settings, statistics, quit."""
-    from PySide6.QtCore import QTimer
-    from PySide6.QtGui import QIcon
+    from PySide6.QtCore import QTimer, QUrl
+    from PySide6.QtGui import QDesktopServices, QIcon
     from PySide6.QtWidgets import QMenu, QSystemTrayIcon
     if not QSystemTrayIcon.isSystemTrayAvailable():
         return None  # e.g. GNOME without an AppIndicator extension
@@ -3092,6 +3346,9 @@ def make_tray(ov, app, state):
     menu.addAction(tr("Show / hide HUD")).triggered.connect(ov.toggle_req.set)
     menu.addAction(tr("Settings…")).triggered.connect(lambda: spawn_self("--config"))
     menu.addAction(tr("Statistics…")).triggered.connect(lambda: spawn_self("--stats"))
+    web_act = menu.addAction(tr("Open browser view"))
+    web_act.triggered.connect(lambda: QDesktopServices.openUrl(
+        QUrl(f"http://localhost:{ov.web_cfg[0]}/")) if ov.web_cfg else None)
     modes = menu.addMenu(tr("Mode"))
     for key, name in MODE_NAMES.items():
         act = modes.addAction(tr(name))
@@ -3108,6 +3365,7 @@ def make_tray(ov, app, state):
     ov.tray_menu = menu  # keep a reference: the tray does not own its menu
 
     def tip() -> None:
+        web_act.setVisible(ov.web.server is not None)
         st = state
         if st.merits is not None:
             r = rank_for_merits(st.merits)
@@ -3505,6 +3763,18 @@ def main() -> None:
     ap.add_argument("--online", action=bo,
                     help="look up buy/sell stations on spansh.co.uk (saved; off by default)")
     ap.add_argument("--max-distance", type=int, help="search radius in ly for --online (saved)")
+    ap.add_argument("--web", action=bo,
+                    help="browser view: serve the HUD as a web page, e.g. for the Steam "
+                         "overlay in exclusive fullscreen or a phone (saved)")
+    ap.add_argument("--web-port", type=int, help="port of the browser view, default 8765 (saved)")
+    ap.add_argument("--web-lan", action=bo,
+                    help="browser view for other devices in the network too (saved)")
+    ap.add_argument("--window", action=bo,
+                    help="the overlay window on the desktop; --no-window with --web shows "
+                         "the HUD only in the browser (saved)")
+    ap.add_argument("--ingame", action=bo,
+                    help="feed the in-game overlay (ReShade add-on merithud.addon64), which "
+                         "also works in exclusive fullscreen (saved)")
     ap.add_argument("--check-updates", action=bo,
                     help="look for a newer release on GitHub in the launcher (saved)")
     ap.add_argument("--language", choices=["auto", "en", "de"],

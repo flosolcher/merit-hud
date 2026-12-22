@@ -6,6 +6,8 @@ journal and its side files (`Status.json`, `NavRoute.json`, `Cargo.json`, `Marke
 shows your Powerplay rank progress, the weekly merits, the status of the system you are in,
 unpaid bounties, your target, fighter, materials and route, what a construction site still
 needs, your trade profit and your mining haul. Mouse clicks pass through it to the game.
+For exclusive fullscreen it also draws inside the game (ReShade add-on) or shows as a web page
+for the Steam overlay or a phone.
 
 ![MeritHUD over the game, all sections](docs/overlay.png)
 
@@ -28,6 +30,8 @@ Get the latest program from the [Releases](../../releases/latest) page:
 - **Windows 10/11:** `merithud-windows.exe`
 - **Linux** (Debian 12+, Ubuntu 24.04+, Arch/Manjaro, …): `merithud-linux`, then
   `chmod +x merithud-linux`
+- Optional, for **exclusive fullscreen**: `merithud.addon64`, the in-game overlay (see
+  [Exclusive fullscreen](#exclusive-fullscreen))
 
 No installation and no Python needed. **Double-click it**: the launcher shows whether Elite
 and the HUD are running and has buttons to start/stop the HUD, open the settings and the
@@ -39,11 +43,11 @@ publisher", because the program is not code-signed (a certificate costs a few hu
 year). Click **More info → Run anyway**. The program is built from this repository's source by
 GitHub Actions; you can check the [build logs](../../actions) or build it yourself (see below).
 
-> **Important:** set Elite to **borderless** (Options → Graphics → Display → Fullscreen mode:
-> "Borderless", German "Randlos"). This applies on Windows too: in exclusive *Fullscreen* the
-> game takes over the screen and no overlay of any program can draw on top (the Steam and
-> Discord overlays only work there because they inject into the game). Borderless looks the
-> same as fullscreen and costs practically no performance on Windows 10/11.
+> **Borderless or fullscreen:** the overlay window needs Elite in **borderless** mode
+> (Options → Graphics → Display → Fullscreen mode: "Borderless", German "Randlos"). In
+> exclusive *Fullscreen* the game takes over the screen and no window can draw on top. If you
+> must play in exclusive fullscreen, use the in-game overlay or the browser view instead: see
+> [Exclusive fullscreen](#exclusive-fullscreen).
 
 ## Sections
 
@@ -135,6 +139,8 @@ python3 merithud.py --config     # or: the launcher's "Settings" button
 - **Behaviour:** show/hide key, waiting for the game, auto-hide, sound alerts and volume (with a
   test button), bounty warning, merit goal, weekly tick hour.
 - **Modes:** the current mode, the key for the next mode, online prices and their search radius.
+- **Browser view:** the web page (on/off, port, network access, its addresses), the overlay
+  window on the desktop, and the in-game overlay; see [Exclusive fullscreen](#exclusive-fullscreen).
 - **Journal:** shows the detected journal folder, or pick another one.
 
 Saved changes reach a running overlay within a second; only a new hotkey or journal folder
@@ -147,6 +153,55 @@ needs a restart of the overlay.
 - **Stop:** the launcher's "Stop HUD" button, the tray icon's menu, `merithud --quit`, Ctrl+C
   in its terminal, or (Linux) right-click the menu entry → "Stop HUD". Starting it a second
   time is refused.
+
+### Exclusive fullscreen
+
+In exclusive fullscreen no desktop window can draw over the game (the Steam and Discord
+overlays only work there because they draw inside the game). MeritHUD offers two ways, both in
+the settings under **Browser view**. Pick one, or use both:
+
+**1. In-game overlay (ReShade add-on).** The panel is drawn inside the game, exactly like the
+desktop overlay, in the same corner, and Ctrl+Shift+H hides it.
+
+1. Install [ReShade](https://reshade.me) **with full add-on support** (the "with add-on
+   support" download) for `EliteDangerous64.exe` (in
+   `…\Elite Dangerous\Products\elite-dangerous-odyssey-64`), API **DirectX 10/11/12**. You
+   can skip all effect packages; ReShade is only the host for the add-on.
+2. Put `merithud.addon64` from the release next to `EliteDangerous64.exe`.
+3. In MeritHUD's settings, tick **In-game overlay** (or start with `--ingame`), and untick
+   **Overlay window on the desktop** if you also play in borderless sometimes (otherwise you
+   see the panel twice there). Save and start the HUD.
+4. Start Elite. ReShade's banner shows briefly; the Add-ons tab in its menu (Home key) lists
+   MeritHUD.
+
+MeritHUD renders the panel and hands it to the add-on over `127.0.0.1` once a second; nothing
+leaves the PC. Elite has no anti-cheat that objects to ReShade, which many commanders use for
+shaders. Under Linux/Proton ReShade works too (`WINEDLLOVERRIDES="dxgi=n,b"`), but there
+borderless is the easier way.
+
+**If the panel does not show in the game:**
+
+- ReShade must be the **add-on** edition: its banner says "with full add-on support", and the
+  Add-ons tab (Home key) lists MeritHUD. If MeritHUD is missing there, `merithud.addon64` is
+  not next to `EliteDangerous64.exe`, or a ReShade version from before 6.0 is installed.
+- MeritHUD must be running with **In-game overlay** ticked and saved. To check, open
+  `http://localhost:8765/panel.png` in a browser while it runs: it should show the panel. The
+  add-on shows nothing while MeritHUD is stopped, and Ctrl+Shift+H hides it.
+- The add-on reads the port from `%APPDATA%\merithud.json`; after changing the port, give it
+  ten seconds.
+- `ReShade.log` next to the game lists errors. The add-on is built for ReShade 6.9; if a much
+  newer ReShade refuses it, please open an issue.
+
+**2. Browser view.** MeritHUD serves the panel as a web page (`--web`, port 8765):
+
+- **Steam overlay:** in the game press **Shift+Tab**, open the web browser, go to
+  `http://localhost:8765`, then **pin** the window (pin icon) and set its opacity. Pinned
+  windows stay visible while you play, also in exclusive fullscreen.
+- **Phone, tablet, second PC:** tick "Also for other devices in the network" (`--web-lan`) and
+  open the address the settings show, e.g. `http://192.168.1.20:8765`. Windows asks once
+  whether to allow MeritHUD through the firewall: allow it for private networks.
+  Anyone in the same network can then open the page and see your panel (no password); leave
+  the option off on public networks. Without it, the page is only reachable from your PC.
 
 ### Modes
 
@@ -186,7 +241,8 @@ GitHub once.
 
 While the HUD runs, MeritHUD sits in the tray (Windows notification area, KDE, Xfce, …): click
 it to show/hide the HUD, right-click for settings, statistics and quit. Hover it for rank,
-merits to go and unpaid bounties. GNOME shows tray icons only with the "AppIndicator and
+merits to go and unpaid bounties. With the browser view on, the menu also has "Open browser
+view". GNOME shows tray icons only with the "AppIndicator and
 KStatusNotifierItem Support" extension. Turn it off with `--no-tray`.
 
 ### Statistics
@@ -257,6 +313,11 @@ are remembered.
 | `--journal-dir PATH` | Journal folder; `--journal-dir ""` = detect again (saved) |
 | `--language auto` | Language of the windows: `auto` (system), `en`, `de` (saved) |
 | `--tray` / `--no-tray` | Tray icon while the HUD runs (saved) |
+| `--ingame` / `--no-ingame` | Feed the in-game overlay (ReShade add-on) (saved) |
+| `--web` / `--no-web` | Browser view: the panel as a web page (saved) |
+| `--web-port 8765` | Port of the browser view and the in-game overlay (saved) |
+| `--web-lan` / `--no-web-lan` | Browser view for other devices in the network too (saved) |
+| `--window` / `--no-window` | The overlay window on the desktop (saved) |
 | `--check-updates` / `--no-check-updates` | Look for a newer release in the launcher (saved) |
 | `--exit-with-game` | Quit (instead of hiding) when the game shuts down |
 | `--install` / `--autostart` | Add to the app menu / Start menu (and start the HUD at login) |
@@ -292,6 +353,10 @@ Start menu shortcut for it.
   on macOS with Python and PySide6 (`--journal-dir` needed).
 - The Docker builds need about 5 GB of disk for the two build images.
 
+The ReShade add-on (`merithud.addon64`) is C++ and built with MinGW-w64; see
+[reshade-addon/README.md](reshade-addon/README.md). GitHub Actions builds it with the
+programs.
+
 ## Bugs, ideas, changes
 
 Report bugs or suggest features under [Issues](../../issues/new/choose). What changed in each
@@ -305,6 +370,11 @@ off unless you turn them on (see Modes).
 
 [MIT](LICENSE): free to use, change and share, also in your own tools, as long as the license
 notice stays in.
+
+`reshade-addon/include/` contains headers from [ReShade](https://github.com/crosire/reshade)
+(BSD-3-Clause) and [Dear ImGui](https://github.com/ocornut/imgui) (MIT) under their own
+licences, which are next to them. ReShade itself is not included; players install it from
+reshade.me.
 
 ## Disclaimer
 
