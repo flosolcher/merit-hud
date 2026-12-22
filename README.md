@@ -1,10 +1,11 @@
 # MeritHUD
 
-A Powerplay and combat HUD overlay for Elite Dangerous: a translucent panel in a corner of the
-screen, styled like the in-game panels. It reads the game's journal plus `Status.json` and
-`NavRoute.json`, shows your Powerplay rank progress, the weekly merits, the status of the
-system you are in, unpaid bounties, your target, fighter, materials and route. Mouse clicks
-pass through it to the game.
+A Powerplay, combat, colonisation, trade and mining HUD overlay for Elite Dangerous: a
+translucent panel in a corner of the screen, styled like the in-game panels. It reads the game's
+journal and its side files (`Status.json`, `NavRoute.json`, `Cargo.json`, `Market.json`) and
+shows your Powerplay rank progress, the weekly merits, the status of the system you are in,
+unpaid bounties, your target, fighter, materials and route, what a construction site still
+needs, your trade profit and your mining haul. Mouse clicks pass through it to the game.
 
 ![MeritHUD over the game, all sections](docs/overlay.png)
 
@@ -13,6 +14,10 @@ pass through it to the game.
 | ![launcher](docs/launcher.png) | ![statistics window](docs/statistics.png) |
 | **Settings window with live preview** | **Compact: rank, system, combat** |
 | ![settings window](docs/settings.png) | ![compact overlay](docs/overlay-compact.png) |
+
+**Modes** for building, trading and mining (Ctrl+Shift+M steps through them in the game):
+
+![construction, trade and mining sections](docs/modes.png)
 
 *Screenshots use a generated demo journal (`python3 tools/make_screenshots.py`).*
 
@@ -54,6 +59,9 @@ All sections are optional, and you choose their order (see below):
 | `fighter` | Fighter status (ready, deployed, docked, destroyed), crew name and rank, fighter hull, losses |
 | `materials` | Materials collected this session, the last ones with count/storage limit, how many are full |
 | `route` | Plotted route: jumps left, destination, fuel %, next star and whether it is scoopable (only while a route is plotted) |
+| `construction` | Colonisation site you worked on last: progress, tonnes missing, trips at your cargo capacity, the missing commodities with what is aboard, on your carrier or for sale where you are docked; tonnes delivered per hour |
+| `trade` | Trade profit and CR/h this session, cargo with average purchase price, sell price and margin at the station you are docked at |
+| `mining` | Refined tonnes and t/h, last prospector result (materials, content, motherlode), cracked asteroids, limpets |
 
 Rank thresholds: 2,000 / 5,000 / 9,000 / 15,000 for ranks 2–5, then 8,000 more per rank
 (checked against the journal). The weekly tick is assumed to be Thursday 07:00 UTC; change it
@@ -126,6 +134,7 @@ python3 merithud.py --config     # or: the launcher's "Settings" button
   drag it with the mouse to place it.
 - **Behaviour:** show/hide key, waiting for the game, auto-hide, sound alerts and volume (with a
   test button), bounty warning, merit goal, weekly tick hour.
+- **Modes:** the current mode, the key for the next mode, online prices and their search radius.
 - **Journal:** shows the detected journal folder, or pick another one.
 
 Saved changes reach a running overlay within a second; only a new hotkey or journal folder
@@ -139,6 +148,40 @@ needs a restart of the overlay.
   in its terminal, or (Linux) right-click the menu entry → "Stop HUD". Starting it a second
   time is refused.
 
+### Modes
+
+A mode decides which sections the HUD shows:
+
+| Mode | Sections |
+|---|---|
+| **My sections** (default) | The ones ticked in Settings → Sections, in your order |
+| **Powerplay** | rank, week, system, combat, target, route |
+| **Architect** | construction, route |
+| **Trading** | trade, route |
+| **Mining** | mining, route |
+
+Switch modes in the launcher, the tray menu, Settings → Modes, with `--mode architect`, or in
+the game with **Ctrl+Shift+M**, which steps to the next mode (change it with `--mode-hotkey`).
+A fixed mode shows its sections even when auto-hide would hide them; in "My sections" the new
+sections appear on their own when they matter (docked at a construction site or carrying what
+it needs, cargo aboard, mining in the last 15 minutes).
+
+**Construction sites:** the game writes a site's needs to the journal each time you dock
+there, so the HUD shows the state of your last visit ("AS OF …" once it is older than six hours);
+deliveries of other players since then are not included. Your carrier's stock is known once
+you have opened its market.
+
+**Online prices** (Settings → Modes or `--online`, off by default): for the top missing
+commodities of a construction site, the HUD shows the nearest station that has enough in
+stock; for your cargo, the station nearby that pays most. It asks
+[Spansh](https://spansh.co.uk), which collects market data from players' game clients, for
+stations within `--max-distance` ly (default 40) whose prices are at most a week old, that have
+a landing pad your ship fits and are not fleet carriers. For this MeritHUD sends your current
+system and the commodity name to spansh.co.uk, and loads the list of commodity names from
+GitHub once.
+
+![Settings → Modes](docs/settings-modes.png)
+
 ### Tray icon
 
 While the HUD runs, MeritHUD sits in the tray (Windows notification area, KDE, Xfce, …): click
@@ -149,7 +192,8 @@ KStatusNotifierItem Support" extension. Turn it off with `--no-tray`.
 ### Statistics
 
 The launcher's **Statistics** button (or `--stats`) reads your whole journal history: merits,
-kills, credits or hours played per day for the last 14, 30, 90 or 365 days, merits this and last
+kills, credits, hours played, tonnes delivered to construction sites, trade profit or tonnes
+mined per day for the last 14, 30, 90 or 365 days, merits this and last
 Powerplay week, merits per hour played, your best day, and a table of recent game sessions with
 their merits per hour.
 
@@ -191,6 +235,10 @@ are remembered.
 | `--hud` | Start the HUD overlay directly |
 | `--config` | Open the settings window |
 | `--stats` | Open the statistics window |
+| `--mode architect` | `custom`, `powerplay`, `architect`, `trading`, `mining` (saved) |
+| `--mode-hotkey ctrl+shift+m` | Key that steps to the next mode; `""` turns it off (saved) |
+| `--online` / `--no-online` | Look up buy/sell stations on Spansh (saved, off by default) |
+| `--max-distance 40` | Search radius in ly for the online lookups (saved) |
 | `--sections rank,system,combat` | Which sections to show, in this order (saved) |
 | `--list-sections` | List all sections |
 | `--corner top-right` | `top-right`, `top-left`, `bottom-right`, `bottom-left` (saved) |
@@ -250,7 +298,8 @@ Report bugs or suggest features under [Issues](../../issues/new/choose). What ch
 version is in the [changelog](CHANGELOG.md).
 
 The update check asks GitHub's public API for the latest release when the launcher opens; it
-sends nothing but the request itself. Turn it off with `--no-check-updates`.
+sends nothing but the request itself. Turn it off with `--no-check-updates`. Online prices are
+off unless you turn them on (see Modes).
 
 ## License
 

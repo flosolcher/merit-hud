@@ -21,8 +21,9 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-__version__ = "1.2.0"  # the release build replaces this with the git tag
+__version__ = "1.3.0"  # the release build replaces this with the git tag
 REPO = "flosolcher/merit-hud"
+PRICES = None  # Prices(), created when online lookups are on
 POLL_MS = 1000
 RATE_WINDOW_S = 3600
 HISTORY_H = 8  # hours shown in the merits-per-hour graph
@@ -32,7 +33,8 @@ ALERT_S = 20  # how long attack/interdiction alerts stay visible
 LOW_RANKS = [0, 0, 2000, 5000, 9000, 15000]
 STEP = 8000
 
-SECTIONS = ["rank", "week", "system", "combat", "target", "fighter", "materials", "route"]
+SECTIONS = ["rank", "week", "system", "combat", "target", "fighter", "materials", "route",
+            "construction", "trade", "mining"]
 SECTION_HELP = {
     "rank": "Powerplay rank and progress bar to the next rank",
     "week": "merits since the weekly tick, countdown, merits-per-hour graph",
@@ -42,7 +44,26 @@ SECTION_HELP = {
     "fighter": "ship-launched fighter and its crew",
     "materials": "materials collected this session, storage-full warnings",
     "route": "plotted route: jumps left, destination, fuel",
+    "construction": "colonisation site: progress, missing commodities, cargo, where to buy",
+    "trade": "trade profit, cargo with purchase price, sell price here or nearby",
+    "mining": "refined tonnes, last prospector result, motherlodes, limpets",
 }
+# Modes switch the HUD between activities; "custom" uses the sections chosen in the settings.
+MODES = {
+    "custom": None,
+    "powerplay": ["rank", "week", "system", "combat", "target", "route"],
+    "architect": ["construction", "route"],
+    "trading": ["trade", "route"],
+    "mining": ["mining", "route"],
+}
+MODE_NAMES = {"custom": "My sections", "powerplay": "Powerplay", "architect": "Architect",
+              "trading": "Trading", "mining": "Mining"}
+# Landing pad a ship needs (journal ship names); every other ship needs a medium pad.
+LARGE_SHIPS = {"anaconda", "anacondamkii", "federation_corvette", "cutter", "type7", "type9",
+               "type9_military", "belugaliner", "panthermkii"}
+SMALL_SHIPS = {"sidewinder", "eagle", "empire_eagle", "hauler", "adder", "viper", "viper_mkiv",
+               "cobramkiii", "cobramkiv", "cobramkv", "diamondback", "diamondbackxl", "dolphin",
+               "empire_courier", "vulture"}
 
 COMBAT_RANKS = ["Harmless", "Mostly Harmless", "Novice", "Competent", "Expert",
                 "Master", "Dangerous", "Deadly", "Elite"]
@@ -89,6 +110,9 @@ EVENTS = {
     "Repair", "Materials", "MaterialCollected", "MaterialDiscarded", "MaterialTrade",
     "EngineerCraft", "Synthesis", "TechnologyBroker", "MissionCompleted",
     "EngineerContribution", "NavRouteClear", "UnderAttack", "Interdicted", "PowerplayRank",
+    "Docked", "Undocked", "ColonisationConstructionDepot", "ColonisationContribution",
+    "MarketBuy", "MarketSell", "ProspectedAsteroid", "MiningRefined", "AsteroidCracked",
+    "LaunchDrone", "CarrierStats",
 }
 EVENT_RE = re.compile(r'"event"\s*:\s*"(\w+)"')
 
@@ -108,10 +132,28 @@ DEFAULTS = {"sections": list(SECTIONS), "bg_alpha": 0.45, "alpha": 1.0, "scale":
             "corner": "top-right", "margin_x": 20, "margin_y": 20, "screen": None,
             "hotkey": "ctrl+shift+h", "auto_hide": True, "sound": True, "volume": 0.6,
             "bounty_limit": 50.0, "goal": "", "wait": True, "tick_hour": 7, "journal_dir": "",
-            "goals": {}, "check_updates": True, "tray": True, "language": "auto"}
+            "goals": {}, "check_updates": True, "tray": True, "language": "auto",
+            "mode": "custom", "mode_hotkey": "ctrl+shift+m", "online": False, "max_distance": 40}
 # Values kept separately for each commander (several accounts on one PC).
 CMDR_FIELDS = ["power", "merits", "session_start", "gains", "bounties", "hull", "crew",
-               "crew_rank", "has_fighter_bay", "mats", "mat_names", "fuel_cap", "system"]
+               "crew_rank", "has_fighter_bay", "mats", "mat_names", "fuel_cap", "system",
+               "depots", "active_depot", "carrier_id", "carrier_stock", "cost"]
+
+
+def ckey(name: str | None) -> str:
+    """Commodity key from journal names: '$Steel_name;', 'steel' -> 'steel'."""
+    n = (name or "").strip().lower()
+    if n.startswith("$"):
+        n = n[1:]
+    if n.endswith("_name;"):
+        n = n[:-6]
+    return n
+
+
+def mode_sections(opt) -> list[str]:
+    """The sections the HUD shows in the current mode, in order."""
+    fixed = MODES.get(getattr(opt, "mode", "custom") or "custom")
+    return list(fixed) if fixed else list(opt.sections)
 CORNERS = ["top-right", "top-left", "bottom-right", "bottom-left"]
 
 # German texts of the windows (launcher, settings, statistics, tray). The HUD panel itself
@@ -240,6 +282,41 @@ DE = {
     "Download": "Herunterladen",
     "MeritHUD is now in your Start menu.": "MeritHUD ist jetzt im Startmenü.",
     "MeritHUD is now in your app menu.": "MeritHUD ist jetzt im Anwendungsmenü.",
+    "colonisation site: progress, missing commodities, cargo, where to buy":
+        "Kolonie-Baustelle: Fortschritt, fehlende Waren, Fracht, wo kaufen",
+    "trade profit, cargo with purchase price, sell price here or nearby":
+        "Handelsgewinn, Fracht mit Einkaufspreis, Verkaufspreis hier oder in der Nähe",
+    "refined tonnes, last prospector result, motherlodes, limpets":
+        "raffinierte Tonnen, letzte Prospektor-Analyse, Kernvorkommen, Drohnen",
+    "Modes": "Modi",
+    "Mode": "Modus",
+    "My sections": "Meine Bereiche",
+    "Powerplay": "Powerplay",
+    "Architect": "Architekt",
+    "Trading": "Handel",
+    "Mining": "Bergbau",
+    "e.g. ctrl+shift+m (empty = off)": "z. B. ctrl+shift+m (leer = aus)",
+    "Look up prices online (Spansh)": "Preise online abfragen (Spansh)",
+    "Search radius": "Suchradius",
+    "Next mode key": "Taste nächster Modus",
+    "My sections: the sections ticked under Sections. Powerplay, Architect, Trading and Mining "
+    "show a fixed set for that activity, even when auto-hide would hide them.":
+        "Meine Bereiche: die unter Bereiche angehakten. Powerplay, Architekt, Handel und Bergbau "
+        "zeigen eine feste Auswahl für diese Tätigkeit, auch wenn Auto-Ausblenden sie "
+        "verstecken würde.",
+    "Online prices show the nearest station that sells what a construction site still needs, "
+    "and the best station nearby to sell your cargo. MeritHUD then sends your current system "
+    "and the commodity to spansh.co.uk (market data collected from players), and loads "
+    "commodity names from GitHub once.":
+        "Online-Preise zeigen die nächste Station, die verkauft, was einer Baustelle noch fehlt, "
+        "und die beste Station in der Nähe für deine Fracht. MeritHUD sendet dafür dein "
+        "aktuelles System und die Ware an spansh.co.uk (von Spielern gesammelte Marktdaten) und "
+        "lädt einmalig die Warennamen von GitHub.",
+    "Tonnes delivered": "Gelieferte Tonnen",
+    "Trade profit": "Handelsgewinn",
+    "Tonnes mined": "Abgebaute Tonnen",
+    "Delivered": "Geliefert",
+    "Trade": "Handel",
 }
 SESSION_LOG_HEADER = "start,end,minutes,merits,kills,credits,materials\n"
 
@@ -360,6 +437,26 @@ def last_tick(now: float | None = None) -> float:
 class State:
     def __init__(self) -> None:
         self.commander: str | None = None
+        # docking, colonisation, trade, mining
+        self.station: dict | None = None          # where we are docked
+        self.station_names: dict[int, tuple[str, str]] = {}  # MarketID -> (system, station)
+        self.depots: dict[int, dict] = {}         # construction sites by MarketID
+        self.active_depot: int | None = None
+        self.delivered: deque[tuple[float, int]] = deque()   # (time, tonnes) this session
+        self.cargo: dict[str, dict] = {}          # from Cargo.json: key -> {label, count}
+        self.cargo_cap = 0
+        self.ship = ""
+        self.cost: dict[str, list[float]] = {}    # key -> [tonnes, total paid]
+        self.trades: deque[tuple[float, int]] = deque()      # (time, profit) this session
+        self.market: dict | None = None           # last opened market (Market.json)
+        self.carrier_id: int | None = None
+        self.carrier_stock: dict[str, int] = {}
+        self.prospect: dict | None = None
+        self.refined: dict[str, int] = {}
+        self.refined_names: dict[str, str] = {}
+        self.refined_t: deque[float] = deque()
+        self.cracked = 0
+        self.last_mining = 0.0
         self.goal_spec = ""  # merit goal of the current commander (text summary)
         self._saved: dict[str, dict] = {}  # other commanders' values
         # Powerplay
@@ -458,6 +555,12 @@ class State:
         self.session_t0 = _ts(ev)
         self.session_cr = 0
         self.session_open = True
+        self.delivered.clear()
+        self.trades.clear()
+        self.refined.clear()
+        self.refined_t.clear()
+        self.cracked = 0
+        self.station = None
 
     def _on_Shutdown(self, ev, live):
         self.target = None
@@ -534,6 +637,8 @@ class State:
             self.hull = new
 
     def _on_Loadout(self, ev, live):
+        self.ship = (ev.get("Ship") or "").lower()
+        self.cargo_cap = ev.get("CargoCapacity", self.cargo_cap) or 0
         self.hull = ev.get("HullHealth", self.hull)
         cap = ev.get("FuelCapacity") or {}
         self.fuel_cap = cap.get("Main", self.fuel_cap)
@@ -645,6 +750,194 @@ class State:
             self._mat(ev.get("Material", ""), -ev.get("Quantity", 0),
                       ev.get("Material_Localised"))
 
+    # docking and colonisation
+    def _on_Docked(self, ev, live):
+        mid = ev.get("MarketID")
+        self.station = {"MarketID": mid, "StationName": ev.get("StationName") or "",
+                        "StarSystem": ev.get("StarSystem") or "",
+                        "StationType": ev.get("StationType") or ""}
+        if mid:
+            self.station_names[mid] = (self.station["StarSystem"], self.station["StationName"])
+
+    def _on_Undocked(self, ev, live):
+        self.station = None
+
+    def _on_CarrierStats(self, ev, live):
+        self.carrier_id = ev.get("CarrierID") or self.carrier_id
+
+    def _on_ColonisationConstructionDepot(self, ev, live):
+        mid = ev.get("MarketID")
+        if not mid:
+            return
+        system, name = self.station_names.get(mid, ("", ""))
+        name = name.replace("$EXT_PANEL_ColonisationShip; ", "Colonisation ship: ")
+        for prefix in ("Orbital Construction Site: ", "Planetary Construction Site: "):
+            name = name.replace(prefix, "")
+        res = {}
+        for r in ev.get("ResourcesRequired") or []:
+            res[ckey(r.get("Name"))] = {"label": r.get("Name_Localised") or ckey(r.get("Name")),
+                                        "req": int(r.get("RequiredAmount", 0)),
+                                        "prov": int(r.get("ProvidedAmount", 0))}
+        self.depots[mid] = {"name": name or f"Site {mid}", "system": system, "t": _ts(ev),
+                            "progress": float(ev.get("ConstructionProgress", 0.0)),
+                            "complete": bool(ev.get("ConstructionComplete")),
+                            "failed": bool(ev.get("ConstructionFailed")), "res": res}
+        self.active_depot = mid
+
+    def _on_ColonisationContribution(self, ev, live):
+        mid = ev.get("MarketID")
+        d = self.depots.get(mid)
+        total = 0
+        for c in ev.get("Contributions") or []:
+            k, n = ckey(c.get("Name")), int(c.get("Amount", 0))
+            total += n
+            self._spend(k, n)
+            if d and k in d["res"]:
+                d["res"][k]["prov"] = min(d["res"][k]["prov"] + n, d["res"][k]["req"])
+        if d:
+            d["t"] = _ts(ev)
+            self.active_depot = mid
+        self.delivered.append((_ts(ev), total))
+
+    # trade
+    def _spend(self, k: str, n: int) -> None:
+        """n tonnes of k left the hold: keep the average purchase price of the rest."""
+        c = self.cost.get(k)
+        if not c:
+            return
+        avg = c[1] / c[0] if c[0] else 0
+        c[0] = max(c[0] - n, 0)
+        c[1] = avg * c[0]
+        if not c[0]:
+            del self.cost[k]
+
+    def _on_MarketBuy(self, ev, live):
+        k, n = ckey(ev.get("Type")), int(ev.get("Count", 0))
+        c = self.cost.setdefault(k, [0, 0.0])
+        c[0] += n
+        c[1] += float(ev.get("TotalCost", n * ev.get("BuyPrice", 0)))
+
+    def _on_MarketSell(self, ev, live):
+        k, n = ckey(ev.get("Type")), int(ev.get("Count", 0))
+        sale = int(ev.get("TotalSale", 0))
+        profit = sale - int(ev.get("AvgPricePaid", 0)) * n
+        self.trades.append((_ts(ev), profit))
+        self._spend(k, n)
+
+    def avg_paid(self, k: str) -> float | None:
+        c = self.cost.get(k)
+        return c[1] / c[0] if c and c[0] else None
+
+    def trade_profit(self) -> int:
+        return sum(p for _, p in self.trades)
+
+    def trade_rate(self) -> float:
+        """Profit per hour over this session's trading time."""
+        if not self.trades:
+            return 0.0
+        span = max(time.time() - (self.session_t0 or self.trades[0][0]), 900.0)
+        return self.trade_profit() * 3600.0 / span
+
+    def cargo_used(self) -> int:
+        return sum(v["count"] for v in self.cargo.values())
+
+    def set_cargo(self, inventory: list[dict]) -> None:
+        self.cargo = {}
+        for it in inventory:
+            k = ckey(it.get("Name"))
+            self.cargo[k] = {"label": it.get("Name_Localised") or k.capitalize(),
+                             "count": int(it.get("Count", 0))}
+        for k in list(self.cost):  # sold, delivered or jettisoned meanwhile
+            have = self.cargo.get(k, {}).get("count", 0)
+            if have < self.cost[k][0]:
+                self._spend(k, self.cost[k][0] - have)
+
+    def set_market(self, m: dict) -> None:
+        items = {}
+        for it in m.get("Items") or []:
+            items[ckey(it.get("Name"))] = {
+                "label": it.get("Name_Localised") or ckey(it.get("Name")),
+                "buy": int(it.get("BuyPrice", 0)), "sell": int(it.get("SellPrice", 0)),
+                "stock": int(it.get("Stock", 0)), "demand": int(it.get("Demand", 0))}
+        self.market = {"MarketID": m.get("MarketID"), "StationName": m.get("StationName") or "",
+                       "StarSystem": m.get("StarSystem") or "", "t": _ts(m), "items": items}
+        if m.get("MarketID") and m.get("MarketID") == self.carrier_id:
+            self.carrier_stock = {k: v["stock"] for k, v in items.items() if v["stock"] > 0}
+
+    def market_here(self, docked: bool) -> dict:
+        """Items of the market of the station we are docked at, else {}."""
+        if docked and self.market and self.station and \
+                self.market["MarketID"] == self.station.get("MarketID"):
+            return self.market["items"]
+        return {}
+
+    def depot(self) -> dict | None:
+        """The construction site to show: the one worked on last, else the newest open one."""
+        d = self.depots.get(self.active_depot) if self.active_depot else None
+        if d and (not (d["complete"] or d["failed"]) or time.time() - d["t"] < 3600):
+            return d
+        open_ = [x for x in self.depots.values() if not (x["complete"] or x["failed"])
+                 and time.time() - x["t"] < 30 * 86400]
+        return max(open_, key=lambda x: x["t"]) if open_ else None
+
+    def open_depots(self) -> int:
+        return sum(1 for x in self.depots.values() if not (x["complete"] or x["failed"])
+                   and time.time() - x["t"] < 30 * 86400)
+
+    @staticmethod
+    def missing(d: dict) -> list[tuple[str, dict, int]]:
+        """(key, resource, tonnes missing), most missing first."""
+        out = [(k, r, r["req"] - r["prov"]) for k, r in d["res"].items() if r["req"] > r["prov"]]
+        return sorted(out, key=lambda x: -x[2])
+
+    def delivered_total(self) -> int:
+        return sum(n for _, n in self.delivered)
+
+    def delivered_rate(self) -> float:
+        if not self.delivered:
+            return 0.0
+        span = max(time.time() - self.delivered[0][0], 900.0)
+        return self.delivered_total() * 3600.0 / span
+
+    def pad(self) -> str:
+        return "L" if self.ship in LARGE_SHIPS else ("S" if self.ship in SMALL_SHIPS else "M")
+
+    # mining
+    def _on_ProspectedAsteroid(self, ev, live):
+        mats = sorted(({"label": m.get("Name_Localised") or m.get("Name", ""),
+                        "pct": float(m.get("Proportion", 0))} for m in ev.get("Materials") or []),
+                      key=lambda m: -m["pct"])
+        self.prospect = {"t": _ts(ev), "mats": mats,
+                         "content": (ev.get("Content_Localised") or ev.get("Content") or ""),
+                         "motherlode": ev.get("MotherlodeMaterial_Localised")
+                         or ev.get("MotherlodeMaterial") or "",
+                         "remaining": float(ev.get("Remaining", 100))}
+        self.last_mining = _ts(ev)
+
+    def _on_MiningRefined(self, ev, live):
+        k = ckey(ev.get("Type"))
+        self.refined[k] = self.refined.get(k, 0) + 1
+        self.refined_names[k] = ev.get("Type_Localised") or k.capitalize()
+        self.refined_t.append(_ts(ev))
+        self.last_mining = _ts(ev)
+
+    def _on_AsteroidCracked(self, ev, live):
+        self.cracked += 1
+        self.last_mining = _ts(ev)
+
+    def _on_LaunchDrone(self, ev, live):
+        if ev.get("Type") in ("Prospector", "Collection"):
+            self.last_mining = _ts(ev)
+
+    def refined_total(self) -> int:
+        return sum(self.refined.values())
+
+    def refined_rate(self) -> float:
+        if not self.refined_t:
+            return 0.0
+        span = max(time.time() - self.refined_t[0], 900.0)
+        return len(self.refined_t) * 3600.0 / span
+
     # -- derived values
     def _prune(self) -> None:
         keep_from = min(last_tick(), time.time() - HISTORY_H * 3600)
@@ -710,6 +1003,7 @@ class JournalReader:
         self.status: dict = {}
         self.route: list[dict] = []
         self._route_mtime = 0.0
+        self._mtimes: dict[str, float] = {}
 
     def _journals(self) -> list[str]:
         files = glob.glob(str(self.folder / "Journal.*.log"))
@@ -766,6 +1060,25 @@ class JournalReader:
                 self.state.route_cleared = False
         if self.state.route_cleared:
             self.route = []
+        cargo = self._changed("Cargo.json")
+        if cargo and cargo.get("Vessel", "Ship") == "Ship" and "Inventory" in cargo:
+            self.state.set_cargo(cargo["Inventory"])
+        market = self._changed("Market.json")
+        if market and market.get("Items") is not None:
+            self.state.set_market(market)
+
+    def _changed(self, name: str) -> dict | None:
+        """The side file's content if it changed since the last read."""
+        try:
+            mtime = (self.folder / name).stat().st_mtime
+        except OSError:
+            return None
+        if mtime == self._mtimes.get(name):
+            return None
+        data = self._read_json(name)
+        if data is not None:
+            self._mtimes[name] = mtime
+        return data
 
     def _read_new(self) -> None:
         if not self.path:
@@ -855,6 +1168,18 @@ def text_summary(state: State, reader: JournalReader) -> list[str]:
     out.append("this session (csv): " + session_line(state).strip())
     left = reader.route_left()
     out.append(f"route: {len(left)} jumps left" + (f" to {left[-1].get('StarSystem')}" if left else ""))
+    d = state.depot()
+    if d:
+        miss = state.missing(d)
+        out.append(f"construction: {d['name']} ({d['system']}) {d['progress'] * 100:.1f}%, "
+                   f"{fmt(sum(n for _k, _r, n in miss))} t missing: "
+                   + ", ".join(f"{r['label']} {fmt(n)}" for _k, r, n in miss[:6])
+                   + f"; {state.open_depots()} open site(s)")
+    out.append(f"trade: cargo {state.cargo_used()}/{state.cargo_cap} t, profit this session "
+               f"{fmt(state.trade_profit())} CR in {len(state.trades)} sales")
+    if state.refined or state.prospect:
+        out.append(f"mining: {state.refined_total()} t refined this session, "
+                   f"{state.cracked} cracked")
     return out
 
 
@@ -1326,14 +1651,16 @@ def latest_release() -> tuple[str, str] | None:
 def journal_stats(folder: Path) -> dict[str, dict]:
     """Per commander: merits/kills/credits/minutes per day and one entry per game session."""
     out: dict[str, dict] = {}
-    want = {"Commander", "LoadGame", "PowerplayMerits", "Bounty", "FactionKillBond"}
+    want = {"Commander", "LoadGame", "PowerplayMerits", "Bounty", "FactionKillBond",
+            "ColonisationContribution", "MarketSell", "MiningRefined"}
+    zero = {"merits": 0, "kills": 0, "credits": 0, "minutes": 0, "delivered": 0, "trade": 0,
+            "mined": 0}
     files = sorted(glob.glob(str(folder / "Journal.*.log")), key=os.path.getmtime)
 
     def close(c: dict, sess: dict, end: float) -> None:
         sess["end"] = max(end, sess["start"])
         day = datetime.fromtimestamp(sess["start"]).strftime("%Y-%m-%d")
-        c["days"].setdefault(day, {"merits": 0, "kills": 0, "credits": 0,
-                                   "minutes": 0})["minutes"] += (sess["end"] - sess["start"]) / 60
+        c["days"].setdefault(day, dict(zero))["minutes"] += (sess["end"] - sess["start"]) / 60
 
     for f in files:
         cmdr: str | None = None
@@ -1356,12 +1683,26 @@ def journal_stats(folder: Path) -> dict[str, dict]:
                         close(out[sess["cmdr"]], sess, t)
                     cmdr = ev.get("Commander") or cmdr
                     sess = {"start": t, "end": t, "merits": 0, "kills": 0, "credits": 0,
-                            "cmdr": cmdr or "?"}
+                            "delivered": 0, "trade": 0, "mined": 0, "cmdr": cmdr or "?"}
                     out.setdefault(cmdr or "?", {"days": {}, "sessions": []})["sessions"].append(sess)
                     continue
                 c = out.setdefault(cmdr or "?", {"days": {}, "sessions": []})
                 day = datetime.fromtimestamp(t).strftime("%Y-%m-%d")
-                d = c["days"].setdefault(day, {"merits": 0, "kills": 0, "credits": 0, "minutes": 0})
+                d = c["days"].setdefault(day, dict(zero))
+                extra = None
+                if name == "ColonisationContribution":
+                    extra = ("delivered", sum(int(x.get("Amount", 0))
+                                              for x in ev.get("Contributions") or []))
+                elif name == "MarketSell":
+                    extra = ("trade", int(ev.get("TotalSale", 0))
+                             - int(ev.get("AvgPricePaid", 0)) * int(ev.get("Count", 0)))
+                elif name == "MiningRefined":
+                    extra = ("mined", 1)
+                if extra:
+                    d[extra[0]] += extra[1]
+                    if sess:
+                        sess[extra[0]] += extra[1]
+                    continue
                 if name == "PowerplayMerits":
                     gain = max(int(ev.get("MeritsGained", 0)), 0)
                     d["merits"] += gain
@@ -1377,6 +1718,112 @@ def journal_stats(folder: Path) -> dict[str, dict]:
         if sess:
             close(out[sess["cmdr"]], sess, os.path.getmtime(f))
     return out
+
+
+class Prices:
+    """Optional online lookups (Spansh) for where to buy or sell a commodity nearby.
+
+    Runs in a background thread; get() never blocks and returns the cached answer.
+    """
+    TTL = 900
+
+    def __init__(self) -> None:
+        import queue
+        import threading
+        self.cache: dict[tuple, tuple[float, dict | None]] = {}
+        self.pending: set[tuple] = set()
+        self.q: "queue.Queue[tuple]" = queue.Queue()
+        self.names: dict[str, str] | None = None
+        self.lock = threading.Lock()
+        threading.Thread(target=self._work, daemon=True).start()
+
+    def get(self, kind: str, key: str, system: str, pad: str, need: int,
+            max_ly: int) -> dict | None:
+        if not system or not key:
+            return None
+        req = (kind, key, system, pad, need // 100, max_ly)
+        with self.lock:
+            hit = self.cache.get(req)
+            if (not hit or time.time() - hit[0] > self.TTL) and req not in self.pending:
+                self.pending.add(req)
+                self.q.put((req, need))
+            return hit[1] if hit else None
+
+    def _work(self) -> None:
+        while True:
+            req, need = self.q.get()
+            try:
+                res = self._lookup(*req[:4], need, req[5])
+            except Exception:  # noqa: BLE001 - offline, changed API, ...
+                res = None
+            with self.lock:
+                self.cache[req] = (time.time(), res)
+                self.pending.discard(req)
+
+    def _english(self, key: str) -> str | None:
+        """English commodity name (Spansh uses those), from EDCD's public list, cached."""
+        if self.names is None:
+            path = data_dir() / "commodity-names.json"
+            try:
+                if time.time() - path.stat().st_mtime < 30 * 86400:
+                    self.names = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+            if self.names is None:
+                import csv
+                import io
+                names: dict[str, str] = {}
+                for f in ("commodity.csv", "rare_commodity.csv"):
+                    url = f"https://raw.githubusercontent.com/EDCD/FDevIDs/master/{f}"
+                    for row in csv.DictReader(io.StringIO(_http_get(url).decode("utf-8"))):
+                        names[row["symbol"].lower()] = row["name"]
+                self.names = names
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(names), encoding="utf-8")
+        return self.names.get(key)
+
+    def _lookup(self, kind: str, key: str, system: str, pad: str, need: int,
+                max_ly: int) -> dict | None:
+        name = self._english(key)
+        if not name:
+            return None
+        since = datetime.fromtimestamp(time.time() - 7 * 86400, timezone.utc)
+        until = datetime.fromtimestamp(time.time() + 86400, timezone.utc)
+        field, sort = (("supply", [{"distance": {"direction": "asc"}}]) if kind == "buy" else
+                       ("demand", [{"market_sell_price": [{"name": name, "direction": "desc"}]}]))
+        body = {"filters": {"market": [{"name": name, field: {"value": [max(need, 1), 10 ** 9],
+                                                              "comparison": "<=>"}}],
+                            "distance": {"min": 0, "max": max_ly},
+                            "market_updated_at": {"value": [since.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                                            until.strftime("%Y-%m-%dT%H:%M:%SZ")],
+                                                  "comparison": "<=>"}},
+                "sort": sort, "size": 25, "page": 0, "reference_system": system}
+        data = json.loads(_http_get("https://spansh.co.uk/api/stations/search",
+                                    json.dumps(body).encode()))
+        for st in data.get("results") or []:
+            if "carrier" in (st.get("type") or "").lower():
+                continue  # carriers move and change their orders
+            if pad == "L" and not st.get("large_pads"):
+                continue
+            if pad == "M" and not (st.get("large_pads") or st.get("medium_pads")):
+                continue
+            m = next((x for x in st.get("market") or [] if x.get("commodity") == name), None)
+            if not m:
+                continue
+            return {"system": st.get("system_name", ""), "station": st.get("name", ""),
+                    "ly": float(st.get("distance", 0)), "ls": float(st.get("distance_to_arrival") or 0),
+                    "price": int(m.get("buy_price" if kind == "buy" else "sell_price", 0)),
+                    "amount": int(m.get(field, 0))}
+        return None
+
+
+def _http_get(url: str, post: bytes | None = None) -> bytes:
+    import urllib.request
+    req = urllib.request.Request(url, data=post, headers={
+        "User-Agent": f"MeritHUD/{__version__} (+https://github.com/{REPO})",
+        **({"Content-Type": "application/json"} if post else {})})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.read()
 
 
 def apply_settings(opt, cfg: dict) -> None:
@@ -1397,6 +1844,7 @@ def apply_settings(opt, cfg: dict) -> None:
     opt.volume = min(max(float(opt.volume), 0.0), 1.0)
     opt.margin_x, opt.margin_y = int(opt.margin_x), int(opt.margin_y)
     globals()["TICK_HOUR"] = int(opt.tick_hour) % 24
+    opt.mode = opt.mode if opt.mode in MODES else "custom"
     lang = opt.language if opt.language in ("en", "de") else system_language()
     globals()["LANG"] = lang
     if not isinstance(opt.goals, dict):
@@ -1456,10 +1904,17 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
     shadow = QColor(0, 0, 0, 210)
 
     base_heights = {"rank": 96, "week": 68, "system": 68, "combat": 66, "target": 66,
-                    "fighter": 44, "materials": 66, "route": 50}
+                    "fighter": 44, "materials": 66, "route": 50,
+                    "construction": 140, "trade": 96, "mining": 96}
     demo_target = {"Ship": "python", "Ship_Localised": "Python", "PilotName_Localised": "Demo Pirate",
                    "PilotRank": "Deadly", "LegalStatus": "Wanted", "Bounty": 246200,
                    "ShieldHealth": 42.0, "HullHealth": 88.0}
+    demo_depot = {"name": "Demo Orbital Hub", "system": "Demo", "t": time.time(), "progress": 0.42,
+                  "complete": False, "failed": False,
+                  "res": {"steel": {"label": "Steel", "req": 4200, "prov": 1800},
+                          "titanium": {"label": "Titanium", "req": 2600, "prov": 1500},
+                          "aluminium": {"label": "Aluminium", "req": 1500, "prov": 1100},
+                          "polymers": {"label": "Polymers", "req": 500, "prov": 340}}}
     demo_route = [{"StarSystem": "Demo Next", "StarClass": "K"},
                   {"StarSystem": "Demo Destination", "StarClass": "M"}]
 
@@ -1488,6 +1943,9 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             self.toggle_req = threading.Event()
             self.tray = None       # tray icon and its menu (set by make_tray)
             self.tray_menu = None
+            self.tray_mode_actions: list = []
+            self.mode_req = threading.Event()
+            self.mode_flash = 0.0
             self.running = True
             self.last_game_check = 0.0
             self.prev_shields: bool | None = None
@@ -1505,6 +1963,9 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
                 if args.hotkey:
                     err = start_hotkey(args.hotkey, self.toggle_req.set)
                     print(f"hotkey {args.hotkey}: " + (err or "show/hide"), file=sys.stderr)
+                if args.mode_hotkey:
+                    err = start_hotkey(args.mode_hotkey, self.mode_req.set)
+                    print(f"hotkey {args.mode_hotkey}: " + (err or "next mode"), file=sys.stderr)
 
         # -- settings
         def refresh(self) -> None:
@@ -1526,7 +1987,12 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             m = self._cfg_mtime()
             if m != self.cfg_mtime:
                 self.cfg_mtime = m
+                old = args.mode
                 apply_settings(args, load_config())
+                if args.mode != old:
+                    self.mode_flash = time.time()
+                    for act in self.tray_mode_actions:
+                        act.setChecked(act.data() == args.mode)
                 self.refresh()
 
         def _limit(self) -> int:
@@ -1584,6 +2050,9 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
 
         # -- visibility: hotkey and waiting for the game
         def _check_toggle(self) -> None:
+            if self.mode_req.is_set():
+                self.mode_req.clear()
+                self.cycle_mode()
             if self.toggle_req.is_set():
                 self.toggle_req.clear()
                 self.user_hidden = not self.user_hidden
@@ -1607,12 +2076,22 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
         # -- layout
         def _active(self) -> list[str]:
             if self.preview:
-                return list(args.sections) or ["rank"]
+                return mode_sections(args) or ["rank"]
             out = []
             now = time.time()
             flags = reader.status.get("Flags", 0)
-            for name in args.sections:
-                if args.auto_hide:
+            dedicated = args.mode != "custom"  # a chosen mode shows its sections anyway
+            for name in mode_sections(args):
+                if name == "construction" and not dedicated and not state.depot():
+                    continue
+                if args.auto_hide and not dedicated:
+                    if name == "construction" and not self._construction_relevant(flags, now):
+                        continue
+                    if name == "trade" and not (self._trade_cargo() or (
+                            state.trades and now - state.trades[-1][0] < 1800)):
+                        continue
+                    if name == "mining" and now - state.last_mining > 900:
+                        continue
                     # only show what matters right now
                     if name == "combat" and not (
                             flags & (FLAG_HARDPOINTS | FLAG_DANGER) or now - state.last_kill < 900
@@ -1630,6 +2109,56 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
                     continue
                 out.append(name)
             return out or ["rank"]
+
+        def _construction_relevant(self, flags: int, now: float) -> bool:
+            d = state.depot()
+            if not d:
+                return False
+            docked_here = bool(flags & FLAG_DOCKED) and state.station and \
+                state.station.get("MarketID") == state.active_depot
+            need = {k for k, _r, _n in state.missing(d)}
+            recent = now - d["t"] < 3 * 3600 or (state.delivered and
+                                                 now - state.delivered[-1][0] < 3 * 3600)
+            return bool(docked_here or need & set(state.cargo) or recent)
+
+        def _trade_cargo(self) -> list[tuple[str, dict]]:
+            """Cargo without limpets, largest first."""
+            items = [(k, v) for k, v in state.cargo.items() if k != "drones" and v["count"] > 0]
+            return sorted(items, key=lambda kv: -kv[1]["count"])
+
+        def _docked(self) -> bool:
+            return bool(reader.status.get("Flags", 0) & FLAG_DOCKED)
+
+        def _prices(self):
+            global PRICES
+            if not args.online or self.preview:
+                return None
+            if PRICES is None:
+                PRICES = Prices()
+            return PRICES
+
+        def set_mode(self, mode: str) -> None:
+            if mode not in MODES or mode == args.mode:
+                return
+            args.mode = mode
+            cfg = load_config()
+            cfg["mode"] = mode
+            save_config(cfg)
+            self.cfg_mtime = self._cfg_mtime()
+            self.mode_flash = time.time()
+            self._relayout(force=True)
+            self.update()
+            if self.tray:
+                for act in self.tray_mode_actions:
+                    act.setChecked(act.data() == mode)
+
+        @staticmethod
+        def args_mode() -> str:
+            return args.mode
+
+        def cycle_mode(self) -> None:
+            order = list(MODES)
+            self.set_mode(order[(order.index(args.mode) + 1) % len(order)])
 
         def _screen_geo(self):
             screens = QApplication.screens()
@@ -1747,6 +2276,9 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
                 y += self._h(name) * s
             if self.preview:
                 self.text(p, w / 2, h - 17 * s, "PREVIEW · DRAG TO PLACE", 7, orange_hi, "c", True)
+            elif time.time() - self.mode_flash < 4:
+                label = MODE_NAMES[args.mode].upper()
+                self.text(p, w / 2, h - 15 * s, f"MODE · {label}", 7, orange_hi, "c", True)
             p.end()
 
         # -- sections
@@ -1984,6 +2516,140 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
                           f"NEXT {(nxt.get('StarSystem') or '').upper()[:20]} · STAR {star}"
                           + (" · SCOOPABLE" if scoop else ""), 7, dim)
 
+        def draw_construction(self, p, top) -> None:
+            s, w = self.s, self.w
+            d = state.depot() or (demo_depot if self.preview else None)
+            if not d:
+                self.header(p, top, "CONSTRUCTION")
+                self.text(p, 12 * s, top + 22 * s, "NO OPEN SITE · DOCK AT A CONSTRUCTION SITE",
+                          8, dim)
+                return
+            miss = state.missing(d)
+            left = sum(n for _k, _r, n in miss)
+            done = d["complete"] or not miss
+            self.header(p, top, "CONSTRUCTION", "COMPLETE" if done else
+                        ("FAILED" if d["failed"] else f"{d['progress'] * 100:.1f}%"),
+                        green if done else (red if d["failed"] else None))
+            self.text(p, 12 * s, top + 15 * s, d["name"].upper()[:34], 9, orange_hi, bold=True)
+            self.text(p, 12 * s, top + 29 * s, f"{fmt(left)} T", 13, orange, bold=True)
+            cap = state.cargo_cap or 0
+            if cap and left:
+                trips = -(-left // cap)
+                self.text(p, w - 12 * s, top + 33 * s, f"{trips} TRIP{'S' if trips != 1 else ''}"
+                          f" · {cap} T", 8, orange, "r")
+            age = time.time() - d["t"]
+            info = f"MISSING · AS OF {datetime.fromtimestamp(d['t']).strftime('%d.%m %H:%M')}" \
+                if age > 6 * 3600 else "MISSING"
+            self.text(p, 12 * s, top + 48 * s, info, 7, dim)
+            opn = state.open_depots()
+            if opn > 1:
+                self.text(p, w - 12 * s, top + 48 * s, f"{opn} OPEN SITES", 7, dim, "r")
+            self.bar(p, top + 60 * s, 8 * s, d["progress"] if not done else 1.0,
+                     green if done else orange)
+            here = state.market_here(self._docked())
+            prices = self._prices()
+            system = (state.system or {}).get("StarSystem", "")
+            y = top + 74 * s
+            for i, (k, r, n) in enumerate(miss[:4]):
+                self.text(p, 12 * s, y, r["label"][:17], 8, orange)
+                self.text(p, w * 0.50, y, fmt(n), 8, orange, "r", True)
+                aboard = state.cargo.get(k, {}).get("count", 0)
+                carrier = state.carrier_stock.get(k, 0)
+                m = here.get(k)
+                if aboard:
+                    txt, col = f"✓ {fmt(aboard)} ABOARD", green
+                elif m and m["stock"] > 0:
+                    txt, col = f"HERE {fmt(m['buy'])} CR · {fmt_cr(m['stock'])}", green
+                elif carrier:
+                    txt, col = f"CARRIER {fmt(carrier)}", orange_hi
+                elif prices and i < 2:
+                    best = prices.get("buy", k, system, state.pad(), min(n, cap or n),
+                                      int(args.max_distance))
+                    txt = f"{best['system'][:16].upper()} {best['ly']:.0f} LY" if best else "…"
+                    col = dim
+                elif self.preview and i == 0:
+                    txt, col = "✓ 128 ABOARD", green
+                else:
+                    txt, col = "", dim
+                self.text(p, w - 12 * s, y, txt, 7, col, "r")
+                y += 11 * s
+            if state.delivered:
+                self.text(p, 12 * s, top + 122 * s,
+                          f"DELIVERED {fmt(state.delivered_total())} T THIS SESSION · "
+                          f"{fmt(state.delivered_rate())} T/H", 7, dim)
+
+        def draw_trade(self, p, top) -> None:
+            s, w = self.s, self.w
+            used, cap = state.cargo_used(), state.cargo_cap
+            self.header(p, top, "TRADE", f"CARGO {used}/{cap} T" if cap else f"CARGO {used} T")
+            profit = state.trade_profit()
+            sales = len(state.trades)
+            self.text(p, 12 * s, top + 15 * s, ("+" if profit >= 0 else "−") +
+                      f"{fmt_cr(abs(profit))} CR", 13, green if profit > 0 else orange, bold=True)
+            if sales:
+                self.text(p, w - 12 * s, top + 19 * s, f"{fmt_cr(int(state.trade_rate()))} CR/H",
+                          8, orange, "r", True)
+            self.text(p, 12 * s, top + 34 * s,
+                      f"PROFIT THIS SESSION · {sales} SALE{'S' if sales != 1 else ''}", 7, dim)
+            items = self._trade_cargo()
+            if self.preview and not items:
+                items = [("gold", {"label": "Gold", "count": 96})]
+            here = state.market_here(self._docked())
+            prices = self._prices()
+            system = (state.system or {}).get("StarSystem", "")
+            y = top + 48 * s
+            if not items:
+                self.text(p, 12 * s, y, "HOLD EMPTY", 8, dim)
+            for i, (k, v) in enumerate(items[:3]):
+                paid = state.avg_paid(k)
+                self.text(p, 12 * s, y, f"{v['label'][:14]} {v['count']} T", 8, orange)
+                if paid:
+                    self.text(p, w * 0.56, y, f"@{fmt(paid)}", 7, dim, "r")
+                m = here.get(k)
+                if m and m["sell"]:
+                    gain = (m["sell"] - paid) if paid else None
+                    txt = f"SELL {fmt(m['sell'])}" + (f" {'+' if gain >= 0 else '−'}"
+                                                      f"{fmt(abs(gain))}/T" if gain is not None else "")
+                    self.text(p, w - 12 * s, y, txt, 7, green if gain is None or gain >= 0 else red,
+                              "r", True)
+                elif prices and i < 2:
+                    best = prices.get("sell", k, system, state.pad(), v["count"],
+                                      int(args.max_distance))
+                    txt = (f"BEST {fmt(best['price'])} {best['system'][:12].upper()} "
+                           f"{best['ly']:.0f} LY") if best else "…"
+                    self.text(p, w - 12 * s, y, txt, 7, dim, "r")
+                y += 11 * s
+
+        def draw_mining(self, p, top) -> None:
+            s, w = self.s, self.w
+            limpets = state.cargo.get("drones", {}).get("count", 0)
+            self.header(p, top, "MINING", f"LIMPETS {limpets}", red if limpets < 5 else None)
+            tot = state.refined_total()
+            self.text(p, 12 * s, top + 15 * s, f"+{tot} T", 13, orange, bold=True)
+            self.text(p, w - 12 * s, top + 19 * s,
+                      f"{fmt(state.refined_rate())} T/H · {state.cracked} CRACKED", 8, orange, "r")
+            self.text(p, 12 * s, top + 34 * s, "REFINED THIS SESSION", 7, dim)
+            pr = state.prospect or ({"t": time.time(), "content": "High", "remaining": 100,
+                                     "motherlode": "Void Opal",
+                                     "mats": [{"label": "Platinum", "pct": 31.4}]}
+                                    if self.preview else None)
+            if pr:
+                mats = " · ".join(f"{m['label'][:12].upper()} {m['pct']:.0f}%" for m in pr["mats"][:3])
+                ago = int(time.time() - pr["t"])
+                self.text(p, 12 * s, top + 48 * s, mats or "NO MATERIALS", 8, orange, bold=True)
+                self.text(p, 12 * s, top + 60 * s,
+                          f"{pr['content'].upper()} · {pr['remaining']:.0f}% LEFT · "
+                          + (f"{ago}s AGO" if ago < 120 else f"{ago // 60} MIN AGO"), 7, dim)
+                if pr["motherlode"]:
+                    self.text(p, w - 12 * s, top + 60 * s, f"MOTHERLODE {pr['motherlode'].upper()}",
+                              7, green, "r", True)
+            else:
+                self.text(p, 12 * s, top + 48 * s, "NO PROSPECTOR RESULT YET", 8, dim)
+            top3 = sorted(state.refined.items(), key=lambda kv: -kv[1])[:3]
+            if top3:
+                self.text(p, 12 * s, top + 74 * s, " · ".join(
+                    f"{state.refined_names.get(k, k)[:12]} {n}" for k, n in top3), 7, orange)
+
         # -- dragging the preview
         def mousePressEvent(self, e) -> None:
             if self.preview and e.button() == Qt.LeftButton:
@@ -2019,6 +2685,9 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
     if mode in ("config", "launcher", "stats"):
         if mode == "config":
             win = make_config_window(Overlay, state)
+            if getattr(args, "tab", None) is not None:  # documentation screenshots
+                from PySide6.QtWidgets import QTabWidget
+                win.findChild(QTabWidget).setCurrentIndex(args.tab)
         elif mode == "stats":
             win = make_stats_window(reader.folder)
         else:
@@ -2065,6 +2734,7 @@ def make_config_window(overlay_cls, state):
             tabs.addTab(self._sections_tab(), tr("Sections"))
             tabs.addTab(self._position_tab(), tr("Position && look"))
             tabs.addTab(self._behaviour_tab(), tr("Behaviour"))
+            tabs.addTab(self._modes_tab(), tr("Modes"))
             tabs.addTab(self._journal_tab(), tr("Journal"))
             save, cancel, reset = QPushButton(tr("Save")), QPushButton(tr("Cancel")), \
                 QPushButton(tr("Defaults"))
@@ -2144,6 +2814,42 @@ def make_config_window(overlay_cls, state):
                 wd.currentIndexChanged.connect(self._position_changed)
             for wd in (self.mx, self.my, self.scale, self.bg, self.alpha):
                 wd.valueChanged.connect(self._position_changed)
+            return w
+
+        def _modes_tab(self) -> QWidget:
+            w = QWidget()
+            f = QFormLayout(w)
+            self.mode = QComboBox()
+            for key, name in MODE_NAMES.items():
+                self.mode.addItem(tr(name), key)
+            self.mode_key = QLineEdit()
+            self.mode_key.setPlaceholderText(tr("e.g. ctrl+shift+m (empty = off)"))
+            self.online = QCheckBox(tr("Look up prices online (Spansh)"))
+            self.maxly = QSpinBox()
+            self.maxly.setRange(5, 200)
+            self.maxly.setSuffix(" ly")
+            f.addRow(tr("Mode"), self.mode)
+            f.addRow("", QLabel(tr(
+                "My sections: the sections ticked under Sections. Powerplay, Architect, Trading "
+                "and Mining show a fixed set for that activity, even when auto-hide would hide "
+                "them.")))
+            f.addRow(tr("Next mode key"), self.mode_key)
+            f.addRow("", self.online)
+            f.addRow(tr("Search radius"), self.maxly)
+            hint = QLabel(tr(
+                "Online prices show the nearest station that sells what a construction site "
+                "still needs, and the best station nearby to sell your cargo. MeritHUD then "
+                "sends your current system and the commodity to spansh.co.uk (market data "
+                "collected from players), and loads commodity names from GitHub once."))
+            hint.setWordWrap(True)
+            hint.setObjectName("hint")
+            f.addRow("", hint)
+            for lab in w.findChildren(QLabel):
+                lab.setWordWrap(True)
+            self.mode.currentIndexChanged.connect(self._collect)
+            self.online.toggled.connect(self._collect)
+            self.maxly.valueChanged.connect(self._collect)
+            self.mode_key.textChanged.connect(self._collect)
             return w
 
         def _behaviour_tab(self) -> QWidget:
@@ -2269,6 +2975,10 @@ def make_config_window(overlay_cls, state):
                 self.goal_val.setValue(0)
             self.tick.setValue(int(opt.tick_hour))
             self.jdir.setText(opt.journal_dir or "")
+            self.mode.setCurrentIndex(max(self.mode.findData(opt.mode), 0))
+            self.mode_key.setText(opt.mode_hotkey or "")
+            self.online.setChecked(bool(opt.online))
+            self.maxly.setValue(int(opt.max_distance))
             self.loading = False
             self._journal_changed()
             self._collect()
@@ -2303,6 +3013,10 @@ def make_config_window(overlay_cls, state):
             opt.tick_hour = self.tick.value()
             globals()["TICK_HOUR"] = opt.tick_hour
             opt.journal_dir = self.jdir.text().strip()
+            opt.mode = self.mode.currentData() or "custom"
+            opt.mode_hotkey = self.mode_key.text().strip()
+            opt.online = self.online.isChecked()
+            opt.max_distance = self.maxly.value()
             self.preview.refresh()
 
         _sections_changed = _collect
@@ -2378,6 +3092,14 @@ def make_tray(ov, app, state):
     menu.addAction(tr("Show / hide HUD")).triggered.connect(ov.toggle_req.set)
     menu.addAction(tr("Settings…")).triggered.connect(lambda: spawn_self("--config"))
     menu.addAction(tr("Statistics…")).triggered.connect(lambda: spawn_self("--stats"))
+    modes = menu.addMenu(tr("Mode"))
+    for key, name in MODE_NAMES.items():
+        act = modes.addAction(tr(name))
+        act.setCheckable(True)
+        act.setData(key)
+        act.setChecked(key == ov.args_mode())
+        act.triggered.connect(lambda _c=False, k=key: ov.set_mode(k))
+        ov.tray_mode_actions.append(act)
     menu.addSeparator()
     menu.addAction(tr("Quit HUD")).triggered.connect(app.quit)
     tray.setContextMenu(menu)
@@ -2457,7 +3179,9 @@ def make_stats_window(folder: Path):
                 self.period.addItem(tr("Last {n} days").format(n=days), days)
             self.metric_box = QComboBox()
             for key, label in (("merits", "Merits"), ("kills", "Kills"),
-                               ("credits", "Credits"), ("minutes", "Hours played")):
+                               ("credits", "Credits"), ("minutes", "Hours played"),
+                               ("delivered", "Tonnes delivered"), ("trade", "Trade profit"),
+                               ("mined", "Tonnes mined")):
                 self.metric_box.addItem(tr(label), key)
             top = QHBoxLayout()
             top.addWidget(self.cmdr)
@@ -2474,9 +3198,10 @@ def make_stats_window(folder: Path):
                 self.cards.addWidget(cap, (i // 3) * 2 + 1, i % 3)
                 self.card_labels.append((val, cap))
             self.chart = BarChart()
-            self.table = QTableWidget(0, 6)
+            self.table = QTableWidget(0, 8)
             self.table.setHorizontalHeaderLabels([tr(x) for x in (
-                "Session", "Duration", "Merits", "Kills", "Credits", "Merits / h")])
+                "Session", "Duration", "Merits", "Kills", "Credits", "Merits / h", "Delivered",
+                "Trade")])
             self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
             self.table.verticalHeader().setVisible(False)
             self.table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -2533,7 +3258,9 @@ def make_stats_window(folder: Path):
                 mins = (x["end"] - x["start"]) / 60
                 row = [datetime.fromtimestamp(x["start"]).strftime("%Y-%m-%d %H:%M"),
                        f"{int(mins // 60)}h{int(mins % 60):02d}", fmt(x["merits"]), str(x["kills"]),
-                       fmt_cr(x["credits"]), fmt(x["merits"] / (mins / 60)) if mins > 5 else "–"]
+                       fmt_cr(x["credits"]), fmt(x["merits"] / (mins / 60)) if mins > 5 else "–",
+                       f"{fmt(x['delivered'])} t" if x["delivered"] else "–",
+                       fmt_cr(x["trade"]) if x["trade"] else "–"]
                 for col, v in enumerate(row):
                     it = QTableWidgetItem(v)
                     if col:
@@ -2547,7 +3274,8 @@ def make_launcher_window(overlay_cls, reader, state):
     """The start window: status, start/stop the HUD, settings, shortcuts."""
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtGui import QPixmap
-    from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+    from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel,
+                                   QMessageBox,
                                    QPushButton, QVBoxLayout, QWidget)
 
     class LauncherWindow(QWidget):
@@ -2573,9 +3301,15 @@ def make_launcher_window(overlay_cls, reader, state):
             self.st_journal.setWordWrap(True)
             grid = QGridLayout()
             self.st_cmdr = QLabel(f"CMDR {state.commander}" if state.commander else "–")
+            self.mode_box = QComboBox()
+            for key, name in MODE_NAMES.items():
+                self.mode_box.addItem(tr(name), key)
+            self.mode_box.setCurrentIndex(max(self.mode_box.findData(CONFIG_OPTS.mode), 0))
+            self.mode_box.currentIndexChanged.connect(self._mode_changed)
             for row, (name, lab) in enumerate(((tr("Commander"), self.st_cmdr),
                                                ("Elite", self.st_game), ("HUD", self.st_hud),
-                                               (tr("Journal"), self.st_journal))):
+                                               (tr("Journal"), self.st_journal),
+                                               (tr("Mode"), self.mode_box))):
                 key = QLabel(name)
                 key.setObjectName("key")
                 grid.addWidget(key, row, 0, Qt.AlignTop)
@@ -2678,6 +3412,11 @@ def make_launcher_window(overlay_cls, reader, state):
                                     tr("MeritHUD is now in your app menu."))
 
 
+        def _mode_changed(self, _i: int) -> None:
+            cfg = load_config()
+            cfg["mode"] = self.mode_box.currentData()
+            save_config(cfg)  # a running HUD picks it up within a second
+
         def _autostart(self, on: bool) -> None:
             set_autostart(on)
 
@@ -2730,6 +3469,7 @@ def main() -> None:
     ap.add_argument("--hud", action="store_true",
                     help="start the HUD overlay directly (without the launcher window)")
     ap.add_argument("--stats", action="store_true", help="open the statistics window")
+    ap.add_argument("--tab", type=int, help=argparse.SUPPRESS)
     ap.add_argument("--config", "--move", action="store_true", dest="config",
                     help="open the settings window with a live, draggable preview")
     ap.add_argument("--journal-dir", help="journal folder; '' = detect automatically (saved)")
@@ -2759,6 +3499,12 @@ def main() -> None:
                                    "'' clears it (saved)")
     ap.add_argument("--tick-hour", type=int, help="UTC hour of the Thursday tick (saved)")
     ap.add_argument("--tray", action=bo, help="tray icon while the HUD runs (saved)")
+    ap.add_argument("--mode", choices=list(MODES),
+                    help="custom (your sections), powerplay, architect, trading, mining (saved)")
+    ap.add_argument("--mode-hotkey", help="key that switches to the next mode (saved)")
+    ap.add_argument("--online", action=bo,
+                    help="look up buy/sell stations on spansh.co.uk (saved; off by default)")
+    ap.add_argument("--max-distance", type=int, help="search radius in ly for --online (saved)")
     ap.add_argument("--check-updates", action=bo,
                     help="look for a newer release on GitHub in the launcher (saved)")
     ap.add_argument("--language", choices=["auto", "en", "de"],

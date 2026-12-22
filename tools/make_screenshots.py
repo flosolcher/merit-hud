@@ -42,7 +42,7 @@ def demo_journal(folder: Path) -> None:
         Encoded=[{"Name": "shieldcyclerecordings", "Name_Localised": "Distorted Shield Cycle Recordings",
                   "Count": 141}])
     add(start, "LoadGame", Commander="Demo", Ship="anaconda")
-    add(start, "Loadout", Ship="anaconda", HullHealth=1.0, FuelCapacity={"Main": 64.0, "Reserve": 1.07},
+    add(start, "Loadout", Ship="anaconda", HullHealth=1.0, CargoCapacity=384, FuelCapacity={"Main": 64.0, "Reserve": 1.07},
         Modules=[{"Slot": "Slot03_Size5", "Item": "int_fighterbay_size5_class1"}])
     merits = 152_500
     add(start, "Powerplay", Power=POWER, Rank=22, Merits=merits, TimePledged=40_000_000)
@@ -52,6 +52,38 @@ def demo_journal(folder: Path) -> None:
         PowerplayConflictProgress=[{"Power": POWER, "ConflictProgress": 0.9124},
                                    {"Power": "Zemina Torval", "ConflictProgress": 0.3410}])
     add(start + timedelta(minutes=3), "CrewLaunchFighter", Crew="Kai Morrow")
+    # a colonisation site, some trading and a bit of mining
+    depot = 3_900_000_001
+    add(start + timedelta(minutes=4), "Docked", StationName="Orbital Construction Site: Kepler Relay",
+        StarSystem=SYSTEM, MarketID=depot, StationType="SpaceConstructionDepot")
+    add(start + timedelta(minutes=5), "ColonisationConstructionDepot", MarketID=depot,
+        ConstructionProgress=0.4211, ConstructionComplete=False, ConstructionFailed=False,
+        ResourcesRequired=[
+            {"Name": "$steel_name;", "Name_Localised": "Steel", "RequiredAmount": 6200, "ProvidedAmount": 2450},
+            {"Name": "$titanium_name;", "Name_Localised": "Titanium", "RequiredAmount": 4100, "ProvidedAmount": 1980},
+            {"Name": "$liquidoxygen_name;", "Name_Localised": "Liquid oxygen", "RequiredAmount": 1900, "ProvidedAmount": 950},
+            {"Name": "$aluminium_name;", "Name_Localised": "Aluminium", "RequiredAmount": 1500, "ProvidedAmount": 1120},
+            {"Name": "$polymers_name;", "Name_Localised": "Polymers", "RequiredAmount": 520, "ProvidedAmount": 520}])
+    for i in range(6):
+        add(start + timedelta(minutes=20 + 25 * i), "ColonisationContribution", MarketID=depot,
+            Contributions=[{"Name": "$steel_name;", "Name_Localised": "Steel", "Amount": 384}])
+    add(start + timedelta(minutes=6), "Undocked", StationName="Kepler Relay", MarketID=depot)
+    for i, (price, sale) in enumerate([(9_420, 11_380), (9_510, 11_240), (9_300, 11_610)]):
+        t0 = start + timedelta(hours=1, minutes=40 * i)
+        add(t0, "MarketBuy", Type="gold", Type_Localised="Gold", Count=384, BuyPrice=price,
+            TotalCost=384 * price)
+        add(t0 + timedelta(minutes=18), "MarketSell", Type="gold", Type_Localised="Gold", Count=384,
+            SellPrice=sale, TotalSale=384 * sale, AvgPricePaid=price)
+    add(now - timedelta(minutes=9), "MarketBuy", Type="gold", Type_Localised="Gold", Count=96,
+        BuyPrice=9_380, TotalCost=96 * 9_380)
+    for i in range(14):
+        add(now - timedelta(minutes=60 - 3 * i), "MiningRefined", Type="$Platinum_Name;",
+            Type_Localised="Platinum")
+    add(now - timedelta(minutes=12), "AsteroidCracked", Body="Nanomam 3 A Ring")
+    add(now - timedelta(minutes=11), "ProspectedAsteroid", Content="$AsteroidMaterialContent_High;",
+        Content_Localised="High", Remaining=100.0, MotherlodeMaterial="Monazite",
+        Materials=[{"Name": "Platinum", "Proportion": 31.4}, {"Name": "Osmium", "Proportion": 12.2},
+                   {"Name": "Praseodymium", "Proportion": 6.8}])
     t = start + timedelta(minutes=10)
     kills = 0
     while t < now - timedelta(minutes=2):
@@ -80,6 +112,11 @@ def demo_journal(folder: Path) -> None:
     (folder / "Status.json").write_text(json.dumps(
         {"timestamp": ts(now), "event": "Status", "Flags": flags, "Pips": [4, 2, 6],
          "Fuel": {"FuelMain": 51.2, "FuelReservoir": 0.6}, "LegalState": "Clean"}))
+    (folder / "Cargo.json").write_text(json.dumps(
+        {"timestamp": ts(now), "event": "Cargo", "Vessel": "Ship", "Count": 152, "Inventory": [
+            {"Name": "gold", "Name_Localised": "Gold", "Count": 96},
+            {"Name": "titanium", "Name_Localised": "Titanium", "Count": 32},
+            {"Name": "drones", "Name_Localised": "Limpet", "Count": 24}]}))
     (folder / "NavRoute.json").write_text(json.dumps({"timestamp": ts(now), "event": "NavRoute", "Route": [
         {"StarSystem": SYSTEM, "StarClass": "K"}, {"StarSystem": "Lalande 4141", "StarClass": "M"},
         {"StarSystem": "Wolf 406", "StarClass": "G"}]}))
@@ -115,7 +152,8 @@ def shoot(journal: Path, cfg: Path, out: Path, *extra: str) -> None:
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=str(cfg),
                XDG_DATA_HOME=str(cfg), APPDATA=str(cfg))
     cmd = [sys.executable, str(ROOT / "merithud.py"), "--journal-dir", str(journal),
-           "--no-wait", "--no-sound", "--language", "en", "--screenshot", str(out), *extra]
+           "--no-wait", "--no-sound", "--language", "en", "--mode-hotkey", "", "--no-tray",
+           "--screenshot", str(out), *extra]
     subprocess.run(cmd, env=env, check=True, timeout=60)
 
 
@@ -146,6 +184,23 @@ def space_background(w: int, h: int):
     p.drawEllipse(QPointF(w * 0.18, h * 1.25), h * 0.75, h * 0.75)
     p.end()
     return img
+
+
+def side_by_side(pngs: list[Path], out: Path) -> None:
+    """The panels next to each other on the space background."""
+    from PySide6.QtGui import QImage, QPainter
+    imgs = [QImage(str(p)) for p in pngs]
+    gap = 24
+    w = sum(i.width() for i in imgs) + gap * (len(imgs) + 1)
+    h = max(i.height() for i in imgs) + 2 * gap
+    bg = space_background(w, h)
+    p = QPainter(bg)
+    x = gap
+    for i in imgs:
+        p.drawImage(x, gap, i)
+        x += i.width() + gap
+    p.end()
+    bg.save(str(out))
 
 
 def compose(overlay_png: Path, out: Path, w: int = 1280, h: int = 720) -> None:
@@ -182,6 +237,14 @@ def main() -> None:
               "--sections", "rank,week,system,combat,target,materials")
         shoot(journal, cfg, DOCS / "launcher.png", "--hotkey", "ctrl+shift+h")
         shoot(journal, cfg, DOCS / "statistics.png", "--stats")
+        shoot(journal, cfg, DOCS / "settings-modes.png", "--config", "--tab", "3")
+        panels = []
+        for mode in ("architect", "trading", "mining"):
+            out = tmp / f"{mode}.png"
+            shoot(journal, cfg, out, "--hud", "--hotkey", "", "--mode-hotkey", "", "--mode", mode,
+                  "--no-auto-hide")
+            panels.append(out)
+        side_by_side(panels, DOCS / "modes.png")
     print("wrote", ", ".join(str(p.relative_to(ROOT)) for p in sorted(DOCS.glob("*.png"))))
 
 

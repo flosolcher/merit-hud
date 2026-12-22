@@ -2,6 +2,24 @@
 
 All notable changes to MeritHUD. Versions follow [semantic versioning](https://semver.org/).
 
+## [1.3.0] – 2026-12-22
+
+### Added
+- Modes: My sections, Powerplay, Architect, Trading, Mining. Switch them in the launcher, the
+  tray menu, the settings (new "Modes" tab), with `--mode`, or with a second key
+  (Ctrl+Shift+M, `--mode-hotkey`) that steps through them in the game.
+- `construction` section for system architects: progress of the colonisation site you worked on
+  last, tonnes missing and trips needed, the missing commodities with what you have aboard,
+  on your carrier or for sale at the station you are docked at, and tonnes delivered per hour.
+- `trade` section: profit and CR/h this session, cargo with average purchase price, and the
+  sell price and margin at the station you are docked at.
+- `mining` section: refined tonnes and t/h, last prospector result with content and
+  motherlode, cracked asteroids, limpets left.
+- Optional online prices (`--online`, off by default): the nearest station that sells what a
+  construction site still needs, and the best station nearby to sell your cargo, from
+  spansh.co.uk, within `--max-distance` ly and fitting your ship's landing pad.
+- Statistics: tonnes delivered, trade profit and tonnes mined per day and per session.
+
 ## [1.2.0] – 2026-12-22
 
 ### Added
@@ -37,6 +55,7 @@ All notable changes to MeritHUD. Versions follow [semantic versioning](https://s
   materials and route; settings window with live preview; show/hide key; waiting for the game;
   sound alerts; merit goal; session log; Windows and Linux builds.
 
+[1.3.0]: https://github.com/flosolcher/merit-hud/releases/tag/v1.3.0
 [1.2.0]: https://github.com/flosolcher/merit-hud/releases/tag/v1.2.0
 [1.1.0]: https://github.com/flosolcher/merit-hud/releases/tag/v1.1.0
 [1.0.0]: https://github.com/flosolcher/merit-hud/releases/tag/v1.0.0
