@@ -994,44 +994,92 @@ def launch_command() -> tuple[str, list[str]]:
     return exe, [str(Path(__file__).resolve())]
 
 
-def install_launcher(autostart: bool) -> None:
+def _shortcut_paths() -> tuple[Path, Path]:
+    """(menu entry, login autostart entry) for this platform."""
+    if sys.platform == "win32":
+        menu = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs"
+        return menu / "MeritHUD.lnk", menu / "Startup" / "MeritHUD.lnk"
+    home = Path.home()
+    return (home / ".local/share/applications/merithud.desktop",
+            home / ".config/autostart/merithud.desktop")
+
+
+def _write_shortcut(path: Path, flag: str) -> None:
+    """A Start menu shortcut (Windows) or .desktop entry (Linux) that runs `merithud flag`."""
     exe, extra = launch_command()
+    path.parent.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
         import subprocess
         icon = data_dir() / "merithud.ico"
-        write_icon(icon)
-        start_menu = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"
-        targets = [(start_menu / "MeritHUD.lnk", ""),
-                   (start_menu / "MeritHUD Settings.lnk", "--config")]
-        if autostart:
-            targets.append((start_menu / "Startup" / "MeritHUD.lnk", ""))
-        for lnk, flag in targets:
-            argline = " ".join([*(f'"{a}"' for a in extra), flag]).strip()
-            ps = (f"$s=(New-Object -COM WScript.Shell).CreateShortcut('{lnk}');"
-                  f"$s.TargetPath='{exe}';$s.Arguments='{argline}';"
-                  f"$s.IconLocation='{icon}';$s.Save()")
-            subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True,
-                           creationflags=0x08000000)
-            print(f"created {lnk}")
+        if not icon.exists():
+            write_icon(icon)
+        argline = " ".join([*(f'"{a}"' for a in extra), flag]).strip()
+        ps = (f"$s=(New-Object -COM WScript.Shell).CreateShortcut('{path}');"
+              f"$s.TargetPath='{exe}';$s.Arguments='{argline}';"
+              f"$s.IconLocation='{icon}';$s.Save()")
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True,
+                       creationflags=0x08000000)
         return
     icon = Path.home() / ".local/share/icons/hicolor/256x256/apps/merithud.png"
-    write_icon(icon)
+    if not icon.exists():
+        write_icon(icon)
     cmd = " ".join(f'"{x}"' for x in [exe, *extra])
+    run = f"{cmd} {flag}".strip()
     entry = ("[Desktop Entry]\nType=Application\nName=MeritHUD\n"
-             "Comment=Elite Dangerous Powerplay HUD overlay\n"
-             f"Exec={cmd}\nIcon=merithud\nTerminal=false\nCategories=Game;\n"
-             "Actions=settings;quit;\n\n"
-             "[Desktop Action settings]\nName=MeritHUD Settings\n"
-             f"Exec={cmd} --config\n\n"
-             "[Desktop Action quit]\nName=Quit MeritHUD\n"
-             f"Exec={cmd} --quit\n")
-    targets = [Path.home() / ".local/share/applications/merithud.desktop"]
+             "Comment=Powerplay and combat HUD overlay for Elite Dangerous\n"
+             f"Exec={run}\nIcon=merithud\nTerminal=false\nCategories=Game;\n"
+             "Actions=hud;settings;quit;\n\n"
+             f"[Desktop Action hud]\nName=Start HUD\nExec={cmd} --hud\n\n"
+             f"[Desktop Action settings]\nName=Settings\nExec={cmd} --config\n\n"
+             f"[Desktop Action quit]\nName=Stop HUD\nExec={cmd} --quit\n")
+    path.write_text(entry)
+
+
+def autostart_enabled() -> bool:
+    return _shortcut_paths()[1].exists()
+
+
+def set_autostart(enabled: bool) -> None:
+    """Start the HUD (not the launcher) at login."""
+    path = _shortcut_paths()[1]
+    if enabled:
+        _write_shortcut(path, "--hud")
+    elif path.exists():
+        path.unlink()
+
+
+def install_launcher(autostart: bool) -> None:
+    menu, _auto = _shortcut_paths()
+    _write_shortcut(menu, "")  # the menu entry opens the launcher window
+    print(f"created {menu}")
     if autostart:
-        targets.append(Path.home() / ".config/autostart/merithud.desktop")
-    for t in targets:
-        t.parent.mkdir(parents=True, exist_ok=True)
-        t.write_text(entry)
-        print(f"created {t}")
+        set_autostart(True)
+        print(f"created {_auto}")
+    if sys.platform == "win32":  # shortcut of the previous version
+        old = menu.with_name("MeritHUD Settings.lnk")
+        if old.exists():
+            old.unlink()
+
+
+def start_hud_process() -> None:
+    """Start the HUD as its own process, so the launcher can close."""
+    import subprocess
+    exe, extra = launch_command()
+    kw: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.DEVNULL, "close_fds": True}
+    if sys.platform == "win32":
+        kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+    else:
+        kw["start_new_session"] = True
+    subprocess.Popen([exe, *extra, "--hud"], **kw)
+
+
+def stop_hud_process() -> bool:
+    import signal
+    pid = running_instance()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+    return bool(pid)
 
 
 # ---------------------------------------------------------------- config
@@ -1112,8 +1160,8 @@ def save_config(cfg: dict) -> None:
 # ---------------------------------------------------------------- UI (Qt)
 
 def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
-                config_mode: bool = False) -> None:
-    """Show the overlay, or with config_mode the settings window with a live preview."""
+                mode: str = "hud") -> None:
+    """mode: 'hud' = the overlay, 'config' = settings window, 'launcher' = start window."""
     if sys.platform.startswith("linux"):
         # XWayland: only X11 lets a window place itself and stay above the game
         # (which runs under XWayland too with Proton).
@@ -1697,8 +1745,9 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
     app.setApplicationName("MeritHUD")
     app.setWindowIcon(draw_icon(64))
     shot = getattr(args, "screenshot", None)
-    if config_mode:
-        win = make_config_window(Overlay)
+    if mode in ("config", "launcher"):
+        win = make_config_window(Overlay) if mode == "config" else \
+            make_launcher_window(Overlay, reader)
         win.show()
         if shot:  # documentation screenshots
             QTimer.singleShot(1500, lambda: (win.grab().save(shot), QApplication.quit()))
@@ -2017,12 +2066,131 @@ def make_config_window(overlay_cls):
     return ConfigWindow()
 
 
+def make_launcher_window(overlay_cls, reader):
+    """The start window: status, start/stop the HUD, settings, shortcuts."""
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+                                   QPushButton, QVBoxLayout, QWidget)
+
+    class LauncherWindow(QWidget):
+        def __init__(self) -> None:
+            super().__init__()
+            self.setWindowTitle("MeritHUD")
+            self.setStyleSheet(STYLE)
+            self.settings = None
+            logo = QLabel()
+            logo.setPixmap(QPixmap(draw_icon(72)))
+            title = QLabel("MeritHUD")
+            title.setObjectName("title")
+            sub = QLabel("Powerplay and combat HUD overlay for Elite Dangerous")
+            sub.setObjectName("hint")
+            head_text = QVBoxLayout()
+            head_text.addWidget(title)
+            head_text.addWidget(sub)
+            head = QHBoxLayout()
+            head.addWidget(logo)
+            head.addLayout(head_text, 1)
+
+            self.st_game, self.st_hud, self.st_journal = QLabel(), QLabel(), QLabel()
+            self.st_journal.setWordWrap(True)
+            grid = QGridLayout()
+            for row, (name, lab) in enumerate((("Elite", self.st_game), ("HUD", self.st_hud),
+                                               ("Journal", self.st_journal))):
+                key = QLabel(name)
+                key.setObjectName("key")
+                grid.addWidget(key, row, 0, Qt.AlignTop)
+                grid.addWidget(lab, row, 1)
+            grid.setColumnStretch(1, 1)
+
+            self.btn_hud = QPushButton()
+            self.btn_hud.setObjectName("big")
+            self.btn_hud.clicked.connect(self._toggle_hud)
+            btn_cfg = QPushButton("⚙  Settings")
+            btn_cfg.clicked.connect(self._open_settings)
+            btn_menu = QPushButton("Add to " + ("Start menu" if sys.platform == "win32"
+                                                else "app menu"))
+            btn_menu.clicked.connect(self._install)
+            self.auto = QCheckBox("Start the HUD when I log in (it waits for Elite)")
+            self.auto.setChecked(autostart_enabled())
+            self.auto.toggled.connect(self._autostart)
+            btn_quit = QPushButton("Close")
+            btn_quit.clicked.connect(self.close)
+            row = QHBoxLayout()
+            row.addWidget(btn_cfg)
+            row.addWidget(btn_menu)
+            bottom = QHBoxLayout()
+            bottom.addWidget(QLabel("Show/hide in game: " + (CONFIG_OPTS.hotkey or "off")))
+            bottom.addStretch(1)
+            bottom.addWidget(btn_quit)
+
+            lay = QVBoxLayout(self)
+            lay.addLayout(head)
+            lay.addSpacing(8)
+            lay.addLayout(grid)
+            lay.addSpacing(8)
+            lay.addWidget(self.btn_hud)
+            lay.addLayout(row)
+            lay.addWidget(self.auto)
+            lay.addLayout(bottom)
+            self.setMinimumWidth(460)
+            self._update()
+            timer = QTimer(self)
+            timer.timeout.connect(self._update)
+            timer.start(2000)
+
+        def _update(self) -> None:
+            game = game_running()
+            self.st_game.setText("● running" if game else "○ not running – the HUD appears "
+                                 "when the game starts")
+            self.st_game.setProperty("ok", game)
+            pid = running_instance()
+            self.st_hud.setText("● running" if pid else "○ stopped")
+            self.btn_hud.setText("■  Stop HUD" if pid else "▶  Start HUD")
+            folder = reader.folder
+            n = len(glob.glob(str(folder / "Journal.*.log")))
+            self.st_journal.setText(f"{folder}\n{n} journal files" if n else
+                                    "⚠ not found – choose it in Settings → Journal")
+            for lab in (self.st_game, self.st_hud):
+                lab.style().unpolish(lab)
+                lab.style().polish(lab)
+
+        def _toggle_hud(self) -> None:
+            if running_instance():
+                stop_hud_process()
+            else:
+                start_hud_process()
+            QTimer.singleShot(1200, self._update)
+
+        def _open_settings(self) -> None:
+            if self.settings is None or not self.settings.isVisible():
+                self.settings = make_config_window(overlay_cls)
+            self.settings.show()
+            self.settings.raise_()
+
+        def _install(self) -> None:
+            install_launcher(False)
+            QMessageBox.information(self, "MeritHUD", "MeritHUD is now in your " +
+                                    ("Start menu." if sys.platform == "win32" else "app menu."))
+
+        def _autostart(self, on: bool) -> None:
+            set_autostart(on)
+
+    return LauncherWindow()
+
+
 STYLE = """
 QWidget { background: #121212; color: #f0d8b8; font-size: 13px; }
 QTabWidget::pane { border: 1px solid #6b3c00; }
 QTabBar::tab { background: #1c1c1c; color: #d07400; padding: 6px 14px; border: 1px solid #3a2200; }
 QTabBar::tab:selected { background: #2a1a00; color: #ffb347; }
 QLabel#hint { color: #d07400; }
+QLabel#title { color: #ff8c00; font-size: 24px; font-weight: bold; letter-spacing: 2px; }
+QLabel#key { color: #d07400; font-weight: bold; padding-right: 10px; }
+QLabel[ok="true"] { color: #3fd14b; }
+QPushButton#big { font-size: 16px; font-weight: bold; padding: 10px; background: #ff8c00;
+    color: #121212; }
+QPushButton#big:hover { background: #ffb347; }
 QPushButton { background: #2a1a00; color: #ffb347; border: 1px solid #ff8c00; padding: 5px 14px; }
 QPushButton:hover { background: #3d2600; }
 QPushButton:default { background: #ff8c00; color: #121212; }
@@ -2047,7 +2215,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(
         prog="merithud",
         description="MeritHUD, a Powerplay and combat HUD overlay for Elite Dangerous. Options marked (saved) are "
-                    "remembered; --config opens a settings window for all of them.")
+                    "remembered; --config opens a settings window for all of them. Without "
+                    "--hud, --config or another action it opens the launcher window.")
+    ap.add_argument("--hud", action="store_true",
+                    help="start the HUD overlay directly (without the launcher window)")
     ap.add_argument("--config", "--move", action="store_true", dest="config",
                     help="open the settings window with a live, draggable preview")
     ap.add_argument("--journal-dir", help="journal folder; '' = detect automatically (saved)")
@@ -2097,13 +2268,7 @@ def main() -> None:
         install_launcher(args.autostart)
         return
     if args.quit:
-        import signal
-        pid = running_instance()
-        if pid:
-            os.kill(pid, signal.SIGTERM)
-            print(f"stopped overlay (pid {pid})")
-        else:
-            print("no overlay running")
+        print("stopped the HUD" if stop_hud_process() else "the HUD is not running")
         return
     if args.sessions:
         log = data_dir() / "sessions.csv"
@@ -2133,7 +2298,7 @@ def main() -> None:
 
     folder = Path(args.journal_dir) if args.journal_dir else default_journal_dir()
     if not folder or not folder.is_dir():
-        if not args.config:
+        if args.hud or args.once:
             sys.exit("Journal folder not found; set it with --config or --journal-dir")
         folder = Path.home()  # the settings window lets the user pick it
     state = State()
@@ -2144,9 +2309,10 @@ def main() -> None:
     if args.once:
         print("\n".join(text_summary(state, reader)))
         return
-    if args.config:
+    if args.config or not (args.hud or args.exit_with_game):
+        # settings window, or the launcher when started without --hud (e.g. double-click)
         CONFIG_OPTS.__dict__.update(vars(args))
-        run_overlay(CONFIG_OPTS, reader, state, config_mode=True)
+        run_overlay(CONFIG_OPTS, reader, state, "config" if args.config else "launcher")
         return
     other = running_instance()
     if other:

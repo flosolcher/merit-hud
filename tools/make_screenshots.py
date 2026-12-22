@@ -89,7 +89,7 @@ def shoot(journal: Path, cfg: Path, out: Path, *extra: str) -> None:
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=str(cfg),
                XDG_DATA_HOME=str(cfg), APPDATA=str(cfg))
     cmd = [sys.executable, str(ROOT / "merithud.py"), "--journal-dir", str(journal),
-           "--no-wait", "--no-sound", "--hotkey", "", "--screenshot", str(out), *extra]
+           "--no-wait", "--no-sound", "--screenshot", str(out), *extra]
     subprocess.run(cmd, env=env, check=True, timeout=60)
 
 
@@ -144,14 +144,16 @@ def main() -> None:
         cfg.mkdir()
         demo_journal(journal)
         full = tmp / "full.png"
-        shoot(journal, cfg, full, "--no-auto-hide", "--goal", "167000",
+        shoot(journal, cfg, full, "--hud", "--hotkey", "", "--no-auto-hide", "--goal", "167000",
               "--sections", "rank,week,system,combat,target,fighter,materials,route")
         compose(full, DOCS / "overlay.png", h=760)
         compact = tmp / "compact.png"
-        shoot(journal, cfg, compact, "--sections", "rank,system,combat", "--goal", "")
+        shoot(journal, cfg, compact, "--hud", "--hotkey", "", "--sections", "rank,system,combat",
+              "--goal", "")
         compose(compact, DOCS / "overlay-compact.png", w=900, h=360)
         shoot(journal, cfg, DOCS / "settings.png", "--config",
               "--sections", "rank,week,system,combat,target,materials")
+        shoot(journal, cfg, DOCS / "launcher.png", "--hotkey", "ctrl+shift+h")
     print("wrote", ", ".join(str(p.relative_to(ROOT)) for p in sorted(DOCS.glob("*.png"))))
 
 

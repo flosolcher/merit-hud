@@ -8,22 +8,29 @@ pass through it to the game.
 
 ![MeritHUD over the game, all sections](docs/overlay.png)
 
-| Compact: rank, system, combat | Settings window with live preview |
-|---|---|
-| ![compact overlay](docs/overlay-compact.png) | ![settings window](docs/settings.png) |
+| Launcher (double-click) | Settings window with live preview | Compact: rank, system, combat |
+|---|---|---|
+| ![launcher](docs/launcher.png) | ![settings window](docs/settings.png) | ![compact overlay](docs/overlay-compact.png) |
 
 *Screenshots use a generated demo journal (`python3 tools/make_screenshots.py`).*
 
 ## Download
 
-Get the latest program from the **Releases** page of this repository:
+Get the latest program from the [Releases](../../releases/latest) page:
 
 - **Windows 10/11:** `merithud-windows.exe`
 - **Linux** (Debian 12+, Ubuntu 24.04+, Arch/Manjaro, …): `merithud-linux`, then
   `chmod +x merithud-linux`
 
-No installation and no Python needed. Run it once with `--install` to get a menu entry or
-Start menu shortcuts (MeritHUD and MeritHUD Settings), then set it up with `--config`.
+No installation and no Python needed. **Double-click it**: the launcher shows whether Elite
+and the HUD are running and has buttons to start/stop the HUD, open the settings and add
+MeritHUD to the Start menu / app menu, plus "start with login".
+
+> **Important:** set Elite to **borderless** (Options → Graphics → Display → Fullscreen mode:
+> "Borderless", German "Randlos"). This applies on Windows too: in exclusive *Fullscreen* the
+> game takes over the screen and no overlay of any program can draw on top (the Steam and
+> Discord overlays only work there because they inject into the game). Borderless looks the
+> same as fullscreen and costs practically no performance on Windows 10/11.
 
 ## Sections
 
@@ -47,35 +54,62 @@ Powerplay assignments are not in the journal, so the overlay cannot show them.
 
 ## Install and run
 
-Needs Python 3.9+ and PySide6:
+The downloaded program needs nothing else. To run the script itself instead, you need
+Python 3.9+ and PySide6:
 
 ```sh
-pip install PySide6          # Manjaro: sudo pacman -S pyside6
-python3 merithud.py     # Windows: double-click start-windows.bat
+pip install PySide6          # Manjaro/Arch: sudo pacman -S pyside6
+python3 merithud.py          # Windows: double-click start-windows.bat
 ```
 
-The game has to run in **borderless windowed** mode (Options → Graphics → Display:
-"Randlos"/Borderless). No overlay can draw over exclusive fullscreen.
+Started without options, MeritHUD opens the **launcher**. `--hud` starts the overlay directly,
+`--config` opens the settings window.
 
 The journal folder is detected automatically: Windows' (possibly moved) "Saved Games"
 folder; on Linux Steam/Proton (also Flatpak, Snap and extra Steam libraries) and the Wine
 prefixes of Lutris, Heroic and Bottles. If several are found, the one with the newest journal
 wins. Otherwise set it in the settings window or with `--journal-dir` (remembered).
 
-### Start it like a program
+By default the HUD **waits for the game**: it stays hidden until Elite is running and hides
+again when it closes. So you can start it once (or at login) and forget about it.
+
+### Start it together with Elite from Steam
+
+In Steam: right-click Elite Dangerous → Properties → General → **Launch options**.
+
+**Linux (Proton).** Replace the path with where you put `merithud-linux`:
 
 ```sh
-python3 merithud.py --install              # menu entry (Linux) / Start menu shortcut (Windows)
-python3 merithud.py --install --autostart  # ... and start it at login
+sh -c 'env -u LD_PRELOAD "$HOME/Apps/merithud-linux" --hud --exit-with-game & exec "$@"' sh %command%
 ```
 
-By default the overlay **waits for the game**: it stays hidden until Elite is running and
-hides again when it closes. So you can start it once (or at login) and forget about it.
+If you already have launch options, keep environment variables (`NAME=value`) at the front
+and anything else (e.g. a launcher like min-ed-launcher) after `sh`, before `%command%`:
+
+```sh
+PROTON_USE_XALIA=0 sh -c 'env -u LD_PRELOAD "$HOME/Apps/merithud-linux" --hud --exit-with-game & exec "$@"' sh %command%
+```
+
+`sh -c '… & exec "$@"'` starts MeritHUD in the background and then runs the game command Steam
+passes in; `env -u LD_PRELOAD` keeps Steam's overlay library out of MeritHUD;
+`--exit-with-game` closes it when you quit Elite. With the script: replace the path with
+`python3 /path/to/merithud.py`.
+
+**Windows.** Replace the path with where you put `merithud-windows.exe`:
+
+```bat
+cmd /c start "" "C:\Tools\merithud-windows.exe" --hud --exit-with-game && %command%
+```
+
+`start ""` launches MeritHUD without waiting for it, then Steam runs the game as usual.
+
+Alternatives: tick "Start the HUD when I log in" in the launcher (it waits for the game anyway),
+or, with min-ed-launcher on Windows, add MeritHUD to its `processes` setting.
 
 ### Settings window
 
 ```sh
-python3 merithud.py --config     # or: right-click the menu entry → "MeritHUD Settings"
+python3 merithud.py --config     # or: the launcher's "Settings" button
 ```
 
 - **Sections:** tick which sections to show and drag them into the order you want.
@@ -93,8 +127,8 @@ needs a restart of the overlay.
 
 - **Ctrl+Shift+H** shows/hides it while you play (change with `--hotkey F9`, `--hotkey pause`
   etc.). On Linux the key works while the game window has focus.
-- **Stop:** Ctrl+C in its terminal, `python3 merithud.py --quit`, or right-click the menu
-  entry → "Quit MeritHUD". Starting it a second time is refused.
+- **Stop:** the launcher's "Stop HUD" button, `merithud --quit`, Ctrl+C in its terminal, or
+  (Linux) right-click the menu entry → "Stop HUD". Starting it a second time is refused.
 
 ## Features besides the sections
 
@@ -119,6 +153,8 @@ are remembered.
 
 | Option | Effect |
 |---|---|
+| *(none)* | Open the launcher window |
+| `--hud` | Start the HUD overlay directly |
 | `--config` | Open the settings window |
 | `--sections rank,system,combat` | Which sections to show, in this order (saved) |
 | `--list-sections` | List all sections |
@@ -137,7 +173,7 @@ are remembered.
 | `--tick-hour 7` | UTC hour of the Thursday Powerplay tick (saved) |
 | `--journal-dir PATH` | Journal folder; `--journal-dir ""` = detect again (saved) |
 | `--exit-with-game` | Quit (instead of hiding) when the game shuts down |
-| `--install` / `--autostart` | Create the menu entry / Start menu shortcuts (and login start) |
+| `--install` / `--autostart` | Add to the app menu / Start menu (and start the HUD at login) |
 | `--quit` | Stop the running overlay |
 | `--sessions` | Print the session log |
 | `--once` | Print the current values in the terminal and exit |

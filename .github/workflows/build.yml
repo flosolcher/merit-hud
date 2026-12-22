@@ -15,8 +15,8 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install build tools
@@ -35,7 +35,7 @@ jobs:
           ./dist/merithud.exe --write-icon smoke.png
           test -s smoke.png
           mv dist/merithud.exe dist/merithud-windows.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: merithud-windows
           path: dist/merithud-windows.exe
@@ -43,8 +43,8 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Draw the icon
@@ -63,7 +63,7 @@ jobs:
         run: |
           ./dist/merithud-linux --write-icon smoke.png
           test -s smoke.png
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: merithud-linux
           path: dist/merithud-linux
@@ -73,8 +73,8 @@ jobs:
     needs: [windows, linux]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -85,4 +85,4 @@ jobs:
           chmod +x dist/merithud-linux
           gh release create "${GITHUB_REF_NAME}" dist/merithud-windows.exe dist/merithud-linux \
             --title "MeritHUD ${GITHUB_REF_NAME}" --generate-notes \
-            --notes "Download **merithud-windows.exe** (Windows 10/11) or **merithud-linux** (Debian 12+, Ubuntu 24.04+, Arch/Manjaro; run \`chmod +x merithud-linux\` first). Start it once with \`--install\` for a menu entry, then open the settings with \`--config\`. The game must run in borderless windowed mode."
+            --notes "Download **merithud-windows.exe** (Windows 10/11) or **merithud-linux** (Debian 12+, Ubuntu 24.04+, Arch/Manjaro; run \`chmod +x merithud-linux\` first). Double-click it: the launcher starts the HUD, opens the settings and adds a menu entry. The game must run in borderless windowed mode."
