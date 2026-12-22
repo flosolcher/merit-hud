@@ -229,6 +229,13 @@ address, normally `http://localhost:8765`. The HUD must be running.
   whether to allow MeritHUD through the firewall: allow it for private networks.
   Anyone in the same network can then open the page and see your panel (no password); leave
   the option off on public networks. Without it, the page is only reachable from your PC.
+- **Keep the screen on:** tap **☀ Keep screen on** in the bottom right corner of the page (it
+  fades after a few seconds; tap anywhere to show it again). The page remembers it. Browsers
+  allow their proper "keep awake" only on secure (`https`) pages, so over the network address
+  the page plays an invisible, silent video instead, which most phones treat as "video
+  running". If your screen still goes dark, set it in the device instead, which always works:
+  iPhone/iPad: Settings → Display & Brightness → Auto-Lock → Never; Android: Settings →
+  Display → Screen timeout, or Developer options → Stay awake (while charging).
 
 ### Modes
 

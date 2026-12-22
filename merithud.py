@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-__version__ = "1.6.1"  # the release build replaces this with the git tag
+__version__ = "1.6.2"  # the release build replaces this with the git tag
 REPO = "flosolcher/merit-hud"
 PRICES = None  # Prices(), created when online lookups are on
 POLL_MS = 1000
@@ -2021,9 +2021,62 @@ img { display: block; width: 100vw; height: 100vh; object-fit: contain;
       object-position: top center; }
 p { position: fixed; top: 0; left: 0; right: 0; margin: 1em; color: #ff8c00;
     font: bold 14px sans-serif; text-align: center; display: none; }
+#wake { position: fixed; right: 12px; bottom: 12px; padding: 10px 14px; border-radius: 8px;
+        border: 1px solid #ff8c00; background: rgba(0,0,0,.7); color: #ff8c00;
+        font: bold 14px sans-serif; transition: opacity .6s; }
+#wake.on { background: #ff8c00; color: #000; }
+#wake.quiet { opacity: .25; }
+video { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 </style></head><body>
 <img id="hud" alt=""><p id="msg">MeritHUD is not running</p>
+<button id="wake" type="button"></button>
+<video id="nosleep" muted playsinline loop>
+<source src="data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIPEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEyTbuMU6uEHFO7a1OsggH57AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjMuMS4xMDJXQYxMYXZmNjMuMS4xMDJEiYhAn0AAAAAAABZUrmvXrgEAAAAAAABO14EBc8WIE1bn0GzhoFecgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4Q7msoA4JCwgRC6gRCagQJVsIRVuYEBVe6BAOwBAAAAAAAAAgAAElTDZ/pzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYzLjEuMTAyc3PVY8CLY8WIE1bn0GzhoFdnyKBFo4dFTkNPREVSRIeTTGF2YzYzLjEuMTAyIGxpYnZweGfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDIuMDAwMDAwMDAwAB9DtnXD54EAo6OBAACAEAIAnQEqEAAQAABHCIWFiJmEiAICAAwNYAD+/6tQgKOZgQPoALEBAAEQEAAYADA/9AwAAAD+/6tQgBxTu2uRu4+zgQC3iveBAfGCAbHwgQM=" type="video/webm">
+<source src="data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMqbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAlV0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAAAAABAAAAAAHNbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAgABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABeG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAThzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFExhdmM2My4xLjEwMiBsaWJ4MjY0AAAAAAAAAAAAAAAAGP//AAAALmF2Y0MBQsAK/+EAFmdCwArZHsBEAAADAAQAAAMACDxImSABAAVoy4PLIAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAAApAAAAAAAAAABhzdHRzAAAAAAAAAAEAAAACAABAAAAAABRzdHNzAAAAAAAAAAEAAAABAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAACAAAAAQAAABxzdHN6AAAAAAAAAAAAAAACAAAChgAAAAoAAAAUc3RjbwAAAAAAAAABAAADWgAAAGF1ZHRhAAAAWW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALGlsc3QAAAAkqXRvbwAAABxkYXRhAAAAAQAAAABMYXZmNjMuMS4xMDIAAAAIZnJlZQAAAphtZGF0AAACcAYF//9s3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NSByMzIyMiBiMzU2MDVhIC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyNSAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTAgcmVmPTMgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MToweDExMSBtZT1oZXggc3VibWU9NyBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0xIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MSA4eDhkY3Q9MCBjcW09MCBkZWFkem9uZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0tMiB0aHJlYWRzPTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIGNvbnN0cmFpbmVkX2ludHJhPTAgYmZyYW1lcz0wIHdlaWdodHA9MCBrZXlpbnQ9MjUwIGtleWludF9taW49MSBzY2VuZWN1dD00MCBpbnRyYV9yZWZyZXNoPTAgcmNfbG9va2FoZWFkPTQwIHJjPWNyZiBtYnRyZWU9MSBjcmY9MjMuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0xOjEuMDAAgAAAAA5liIQFv///D0UAAU9/gAAAAAZBmjgK+oA=" type="video/mp4">
+</video>
 <script>
+// Keep the screen of a phone or tablet on. The Wake Lock API needs a secure page (https or
+// localhost); over http://<LAN address> browsers refuse it, so a silent, invisible looping
+// video keeps the screen on instead (the trick NoSleep.js uses).
+const de = (navigator.language || "").toLowerCase().startsWith("de");
+const T = de ? {off: "☀ Bildschirm anlassen", on: "☀ Bildschirm bleibt an"}
+             : {off: "☀ Keep screen on", on: "☀ Screen stays on"};
+const btn = document.getElementById("wake"), vid = document.getElementById("nosleep");
+let wanted = localStorage.getItem("merithud-wake") === "1", lock = null, quietTimer = null;
+async function wakeOn() {
+  if ("wakeLock" in navigator && window.isSecureContext) {
+    try {
+      lock = await navigator.wakeLock.request("screen");
+      lock.addEventListener("release", () => { lock = null; });
+      return true;
+    } catch (e) { /* fall back to the video */ }
+  }
+  try { vid.muted = true; await vid.play(); return true; } catch (e) { return false; }
+}
+function wakeOff() {
+  if (lock) { lock.release(); lock = null; }
+  vid.pause();
+}
+function show() {
+  btn.textContent = wanted ? T.on : T.off;
+  btn.classList.toggle("on", wanted);
+  btn.classList.remove("quiet");
+  clearTimeout(quietTimer);
+  quietTimer = setTimeout(() => btn.classList.add("quiet"), 4000);
+}
+btn.addEventListener("click", async () => {
+  if (btn.classList.contains("quiet")) { show(); return; }  // first tap only wakes the button
+  wanted = !wanted;
+  localStorage.setItem("merithud-wake", wanted ? "1" : "0");
+  if (wanted) wanted = await wakeOn(); else wakeOff();
+  show();
+});
+document.addEventListener("click", e => { if (e.target !== btn) show(); });
+document.addEventListener("visibilitychange", () => {  // browsers drop both when hidden
+  if (wanted && document.visibilityState === "visible") wakeOn();
+});
+if (wanted) wakeOn();
+show();
 const img = document.getElementById("hud"), msg = document.getElementById("msg");
 let url = null;
 async function update() {

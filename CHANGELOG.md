@@ -2,6 +2,13 @@
 
 All notable changes to MeritHUD. Versions follow [semantic versioning](https://semver.org/).
 
+## [1.6.2] – 2026-12-22
+
+### Added
+- Browser view: a "Keep screen on" button for phones and tablets. It uses the browser's wake
+  lock where allowed (secure pages) and otherwise a silent, invisible looping video, because
+  browsers refuse the wake lock on `http://<LAN address>`. The choice is remembered.
+
 ## [1.6.1] – 2026-12-22
 
 ### Added
