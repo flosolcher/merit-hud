@@ -14,8 +14,13 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    needs: addon  # the add-on is packed into the program for the one-click setup
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: merithud-addon
+          path: reshade-addon/dist
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -30,7 +35,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python merithud.py --write-icon build/icon.ico
       - name: Build
-        run: pyinstaller --noconfirm --onefile --windowed --name merithud --icon build/icon.ico merithud.py
+        run: pyinstaller --noconfirm --onefile --windowed --name merithud --icon build/icon.ico --add-data "reshade-addon/dist/merithud.addon64;." merithud.py
       - name: Smoke test (the packed program starts and draws its icon)
         shell: bash
         env:
@@ -38,6 +43,8 @@ jobs:
         run: |
           ./dist/merithud.exe --write-icon smoke.png
           test -s smoke.png
+          ./dist/merithud.exe --write-addon smoke.addon64
+          cmp smoke.addon64 reshade-addon/dist/merithud.addon64
           mv dist/merithud.exe dist/merithud-windows.exe
       - uses: actions/upload-artifact@v7
         with:

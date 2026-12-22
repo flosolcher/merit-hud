@@ -9,14 +9,22 @@ target="${1:-all}"
 python3 merithud.py --write-icon build/icon.png
 python3 merithud.py --write-icon build/icon.ico
 
+# The ReShade add-on, packed into the Windows program (MinGW in a Debian container).
+addon() {
+  echo "== building the ReShade add-on"
+  docker run --rm -v "$PWD/reshade-addon":/src -w /src debian:bookworm-slim bash -c \
+    "apt-get update -qq && apt-get install -y -qq g++-mingw-w64-x86-64-posix >/dev/null && ./build.sh && chown -R $(id -u):$(id -g) dist"
+}
+
 build() {
   echo "== building $1"
   DOCKER_BUILDKIT=1 docker build -f "packaging/Dockerfile.$1" --output type=local,dest=dist .
 }
 
 case "$target" in
-  linux|windows) build "$target" ;;
-  all) build linux; build windows ;;
+  linux) build linux ;;
+  windows) addon; build windows ;;
+  all) addon; build linux; build windows ;;
   *) echo "usage: $0 [linux|windows|all]" >&2; exit 2 ;;
 esac
 ls -lh dist/

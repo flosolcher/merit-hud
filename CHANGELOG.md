@@ -2,6 +2,24 @@
 
 All notable changes to MeritHUD. Versions follow [semantic versioning](https://semver.org/).
 
+## [1.5.0] – 2026-12-22
+
+### Added
+- Works in every display mode without manual steps: the launcher reads Elite's display mode
+  and, for exclusive fullscreen, sets up the in-game overlay with one button ("Set up in-game
+  overlay"). It finds the game folder (Steam, Epic, Frontier store), downloads ReShade 6.9.1
+  from reshade.me (checked against its hash), adds the MeritHUD add-on, asks for admin rights
+  only when needed, and removes everything again with the same button. An existing ReShade
+  keeps its effects and settings.
+- The desktop window hides by itself while the in-game overlay draws the panel.
+- The launcher shows ED-UP / EDHM when it finds them (they work alongside), and points to
+  the browser view when another mod already uses `dxgi.dll`.
+- `--setup-ingame`, `--remove-ingame`, `--overlay-status`, `--game-dir`.
+
+### Changed
+- The in-game overlay feed (`--ingame`) is on by default.
+- The Windows program has the add-on built in.
+
 ## [1.4.0] – 2026-12-22
 
 ### Added

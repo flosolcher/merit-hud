@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-__version__ = "1.4.0"  # the release build replaces this with the git tag
+__version__ = "1.5.0"  # the release build replaces this with the git tag
 REPO = "flosolcher/merit-hud"
 PRICES = None  # Prices(), created when online lookups are on
 POLL_MS = 1000
@@ -136,7 +136,7 @@ DEFAULTS = {"sections": list(SECTIONS), "bg_alpha": 0.45, "alpha": 1.0, "scale":
             "goals": {}, "check_updates": True, "tray": True, "language": "auto",
             "mode": "custom", "mode_hotkey": "ctrl+shift+m", "online": False, "max_distance": 40,
             "web": False, "web_port": 8765, "web_lan": False, "window": True,
-            "ingame": False}
+            "ingame": True, "game_dir": ""}
 # Values kept separately for each commander (several accounts on one PC).
 CMDR_FIELDS = ["power", "merits", "session_start", "gains", "bounties", "hull", "crew",
                "crew_rank", "has_fighter_bay", "mats", "mat_names", "fuel_cap", "system",
@@ -307,12 +307,80 @@ DE = {
         "Auch für andere Geräte im Netzwerk (Handy, Tablet)",
     "Overlay window on the desktop": "Overlay-Fenster auf dem Bildschirm",
     "Address": "Adresse",
-    "In-game overlay (ReShade add-on, for exclusive fullscreen)":
-        "Im-Spiel-Overlay (ReShade-Add-on, für exklusives Vollbild)",
-    "Draws the HUD inside the game itself, also in exclusive fullscreen. Needs ReShade with add-on support and merithud.addon64 next to the game (see the README). Turn off the overlay window above when you use it in borderless mode, or you see the HUD twice.":
-        "Zeichnet das HUD im Spiel selbst, auch im exklusiven Vollbild. Braucht ReShade mit "
-        "Add-on-Unterstützung und merithud.addon64 neben dem Spiel (siehe README). Im "
-        "randlosen Modus das Overlay-Fenster oben ausschalten, sonst ist das HUD doppelt da.",
+    'The in-game overlay was removed from the game folder.':
+        'Das Im-Spiel-Overlay wurde aus dem Spielordner entfernt.',
+    'Linux/Proton: add WINEDLLOVERRIDES="dxgi=n,b" in front of %command% in Elite\'s Steam launch options, so the game loads ReShade.':
+        'Linux/Proton: in Elites Steam-Startoptionen WINEDLLOVERRIDES="dxgi=n,b" vor %command% setzen, damit das Spiel ReShade lädt.',
+    'Another mod already uses dxgi.dll in the game folder, so ReShade cannot be added. Use the browser view instead (Settings → Browser view).':
+        'Ein anderer Mod nutzt bereits dxgi.dll im Spielordner, daher kann ReShade nicht hinzugefügt werden. Nutze stattdessen die Browser-Ansicht (Einstellungen → Browser-Ansicht).',
+    'ReShade was switched to the edition with add-on support (your effects and settings stay) and the MeritHUD add-on was added.':
+        'ReShade wurde auf die Ausgabe mit Add-on-Unterstützung umgestellt (deine Effekte und Einstellungen bleiben) und das MeritHUD-Add-on hinzugefügt.',
+    'The MeritHUD add-on was added to your ReShade.':
+        'Das MeritHUD-Add-on wurde zu deinem ReShade hinzugefügt.',
+    'Could not get {file} (no internet connection?)':
+        '{file} konnte nicht geladen werden (keine Internetverbindung?)',
+    'The ReShade download did not match the expected file.':
+        'Der ReShade-Download passt nicht zur erwarteten Datei.',
+    'Feed the in-game overlay (ReShade add-on)':
+        'Im-Spiel-Overlay versorgen (ReShade-Add-on)',
+    'Port':
+        'Port',
+    'The in-game overlay draws the HUD inside the game, also in exclusive fullscreen. Set it up with one click in the launcher ("In game"). While it draws, the desktop window hides by itself.':
+        'Das Im-Spiel-Overlay zeichnet das HUD im Spiel selbst, auch im exklusiven Vollbild. Einrichten mit einem Klick im Starter („Im Spiel“). Solange es zeichnet, blendet sich das Fenster auf dem Bildschirm von selbst aus.',
+    'Choose game folder…':
+        'Spielordner wählen…',
+    'Please wait…':
+        'Bitte warten…',
+    'ReShade {v} and the MeritHUD add-on were installed.':
+        'ReShade {v} und das MeritHUD-Add-on wurden installiert.',
+    'Done (with admin rights).':
+        'Fertig (mit Administratorrechten).',
+    'Admin rights were declined, nothing was changed.':
+        'Administratorrechte wurden abgelehnt, nichts wurde geändert.',
+    'Game folder not found.':
+        'Spielordner nicht gefunden.',
+    '✓ In-game overlay installed: the HUD shows in every display mode.':
+        '✓ Im-Spiel-Overlay installiert: Das HUD erscheint in jedem Anzeigemodus.',
+    'Where is EliteDangerous64.exe?':
+        'Wo ist EliteDangerous64.exe?',
+    'ReShade is already there; only the MeritHUD add-on is added.':
+        'ReShade ist schon da; nur das MeritHUD-Add-on wird hinzugefügt.',
+    'Elite then shows the HUD inside the game, in every display mode. You can remove it here at any time.':
+        'Elite zeigt das HUD dann im Spiel, in jedem Anzeigemodus. Du kannst es hier jederzeit wieder entfernen.',
+    'The setup with admin rights failed (code {code}).':
+        'Die Einrichtung mit Administratorrechten ist fehlgeschlagen (Code {code}).',
+    'In game':
+        'Im Spiel',
+    'Remove in-game overlay':
+        'Im-Spiel-Overlay entfernen',
+    'Another mod uses dxgi.dll, so the in-game overlay cannot be added. In exclusive fullscreen use the browser view (Settings → Browser view).':
+        'Ein anderer Mod nutzt dxgi.dll, daher kann das Im-Spiel-Overlay nicht hinzugefügt werden. Im exklusiven Vollbild die Browser-Ansicht nutzen (Einstellungen → Browser-Ansicht).',
+    'Remove ReShade and the MeritHUD add-on from the game folder?\n\n{folder}':
+        'ReShade und das MeritHUD-Add-on aus dem Spielordner entfernen?\n\n{folder}',
+    'MeritHUD will put the in-game overlay into the game folder:\n\n{folder}\n\n':
+        'MeritHUD legt das Im-Spiel-Overlay in den Spielordner:\n\n{folder}\n\n',
+    'Windows may ask for admin rights.':
+        'Windows fragt eventuell nach Administratorrechten.',
+    'Could not download ReShade from reshade.me ({err})':
+        'ReShade konnte nicht von reshade.me geladen werden ({err})',
+    'No permission to write to {folder}.':
+        'Keine Schreibrechte für {folder}.',
+    '{mods} found: works alongside.':
+        '{mods} gefunden: funktioniert nebeneinander.',
+    'Set up in-game overlay':
+        'Im-Spiel-Overlay einrichten',
+    '⚠ Elite runs in exclusive fullscreen: no window can show over it. One click sets up the in-game overlay.':
+        '⚠ Elite läuft im exklusiven Vollbild: Kein Fenster kann darüber erscheinen. Ein Klick richtet das Im-Spiel-Overlay ein.',
+    'It downloads ReShade {v} from reshade.me (a free, widely used graphics add-on host; no effects are turned on) and adds the MeritHUD add-on.':
+        'Es lädt ReShade {v} von reshade.me (ein kostenloser, weit verbreiteter Grafik-Add-on-Host; keine Effekte werden eingeschaltet) und fügt das MeritHUD-Add-on hinzu.',
+    'Start the HUD and (re)start Elite: the HUD then appears inside the game.':
+        'HUD starten und Elite (neu) starten: Das HUD erscheint dann im Spiel.',
+    '✓ Elite runs borderless: the HUD shows as it is.':
+        '✓ Elite läuft randlos: Das HUD erscheint so, wie es ist.',
+    'Borderless works as it is. For exclusive fullscreen set up the in-game overlay.':
+        'Randlos funktioniert so, wie es ist. Für exklusives Vollbild das Im-Spiel-Overlay einrichten.',
+    'Set up in-game overlay (for fullscreen)':
+        'Im-Spiel-Overlay einrichten (für Vollbild)',
     "Open browser view": "Browser-Ansicht öffnen",
     "For exclusive fullscreen, where no window can draw over the game: start the HUD, then in the game press Shift+Tab (Steam overlay), open the web browser, enter the address above and pin the window (pin icon, opacity slider). It then stays visible while you play. Or open the address on a phone or tablet: tick the network option, and allow MeritHUD in the Windows firewall when asked. Without the overlay window nothing is drawn over the desktop.":
         "Für exklusives Vollbild, in dem kein Fenster über das Spiel zeichnen kann: HUD "
@@ -1901,12 +1969,17 @@ class WebView:
         self.png = b""
         self.rgba = b""  # header + raw pixels for the ReShade add-on (in-game overlay)
         self.last_request = 0.0
+        self.last_ingame = 0.0  # the ReShade add-on asked for the panel
         self.server = None
         self.error = ""
 
     def wanted(self) -> bool:
         """A browser asked for the panel recently: worth drawing it."""
         return self.server is not None and time.time() - self.last_request < 10
+
+    def ingame_active(self) -> bool:
+        """The in-game overlay is drawing the panel (the game is running with the add-on)."""
+        return self.server is not None and time.time() - self.last_ingame < 4
 
     def set_png(self, data: bytes, rgba: bytes = b"") -> None:
         with self.lock:
@@ -1925,6 +1998,8 @@ class WebView:
                     body, ctype = WEB_PAGE.encode(), "text/html; charset=utf-8"
                 elif route in ("/panel.png", "/panel.rgba"):
                     view.last_request = time.time()
+                    if route == "/panel.rgba":
+                        view.last_ingame = view.last_request
                     with view.lock:
                         body = view.png if route == "/panel.png" else view.rgba
                     if not body:  # the first picture is drawn within a second
@@ -1970,6 +2045,305 @@ def _http_get(url: str, post: bytes | None = None) -> bytes:
         **({"Content-Type": "application/json"} if post else {})})
     with urllib.request.urlopen(req, timeout=15) as r:
         return r.read()
+
+
+# ---------------------------------------------------------------- in-game overlay setup
+# Exclusive fullscreen: no window can draw over the game. MeritHUD then installs ReShade (as
+# dxgi.dll, the add-on edition, pinned so its Dear ImGui matches the add-on) and its own add-on
+# merithud.addon64 into the game folder; the add-on draws the panel inside the game.
+
+RESHADE_VERSION = "6.9.1"
+RESHADE_URL = f"https://reshade.me/downloads/ReShade_Setup_{RESHADE_VERSION}_Addon.exe"
+RESHADE_SHA256 = "bbc176d567b1c4f68b91f1362fb24f3f607104a494f431d99427c2d819551f5a"
+ADDON_FILE = "merithud.addon64"
+SETUP_MARKER = "merithud-installed.txt"  # lists the files MeritHUD added, for a clean removal
+DISPLAY_MODES = {0: "windowed", 1: "fullscreen", 2: "borderless"}
+
+
+def _steam_roots() -> list[Path]:
+    roots: list[Path] = []
+    if sys.platform == "win32":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
+                roots.append(Path(winreg.QueryValueEx(k, "SteamPath")[0]))
+        except OSError:
+            pass
+        roots.append(Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Steam")
+    else:
+        roots += [Path.home() / ".local/share/Steam", Path.home() / ".steam/steam",
+                  Path.home() / ".var/app/com.valvesoftware.Steam/.local/share/Steam"]
+    return roots
+
+
+def find_game_dirs() -> list[Path]:
+    """Folders with EliteDangerous64.exe (Steam, Epic, Frontier store), live game first."""
+    bases: list[Path] = []
+    for root in _steam_roots():
+        libs = [root]
+        try:
+            vdf = (root / "steamapps" / "libraryfolders.vdf").read_text(errors="replace")
+            libs += [Path(p.replace("\\\\", "\\")) for p in re.findall(r'"path"\s+"([^"]+)"', vdf)]
+        except OSError:
+            pass
+        bases += [lib / "steamapps" / "common" / "Elite Dangerous" for lib in libs]
+    if sys.platform == "win32":
+        manifests = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / \
+            "Epic/EpicGamesLauncher/Data/Manifests"
+        for item in glob.glob(str(manifests / "*.item")):
+            try:
+                data = json.loads(Path(item).read_text(errors="replace"))
+            except (OSError, ValueError):
+                continue
+            if "elite" in str(data.get("DisplayName", "")).lower():
+                bases.append(Path(data.get("InstallLocation", "")))
+        for pf in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
+            if pf:
+                bases += [Path(pf) / "Frontier", Path(pf) / "Frontier" / "EDLaunch",
+                          Path(pf) / "Epic Games" / "EliteDangerous"]
+    found: list[Path] = []
+    for base in bases:
+        for sub in ("elite-dangerous-odyssey-64", "elite-dangerous-64"):
+            d = base / "Products" / sub
+            if (d / GAME_EXE).is_file() and d.resolve() not in [f.resolve() for f in found]:
+                found.append(d)
+    return found
+
+
+def game_dir(opt) -> Path | None:
+    """The game folder: the one chosen in the settings, else the first one found."""
+    chosen = getattr(opt, "game_dir", "") or ""
+    if chosen and (Path(chosen) / GAME_EXE).is_file():
+        return Path(chosen)
+    dirs = find_game_dirs()
+    return dirs[0] if dirs else None
+
+
+def game_display_mode(journal: Path | None) -> str:
+    """'fullscreen', 'borderless', 'windowed' or '' from Elite's own DisplaySettings.xml."""
+    rel = Path("Frontier Developments/Elite Dangerous/Options/Graphics/DisplaySettings.xml")
+    cands = []
+    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+        cands.append(Path(os.environ["LOCALAPPDATA"]) / rel)
+    if journal and len(journal.parents) > 2:  # Proton: …/users/steamuser/Saved Games/…
+        cands.append(journal.parents[2] / "AppData" / "Local" / rel)
+    for f in cands:
+        try:
+            m = re.search(r"<FullScreen>\s*(\d+)\s*</FullScreen>", f.read_text(errors="replace"))
+        except OSError:
+            continue
+        if m:
+            return DISPLAY_MODES.get(int(m.group(1)), "")
+    return ""
+
+
+def reshade_kind(folder: Path) -> str:
+    """What dxgi.dll in the game folder is: '' (none), 'addon' (ReShade with add-on support),
+    'standard' (ReShade without it) or 'other' (another mod)."""
+    f = folder / "dxgi.dll"
+    try:
+        data = f.read_bytes()
+    except OSError:
+        return ""
+    if b"ReShade" not in data and b"R\x00e\x00S\x00h\x00a\x00d\x00e" not in data:
+        return "other"
+    return "standard" if b"only limited add-on functionality" in data else "addon"
+
+
+def other_graphics_mods(folder: Path) -> list[str]:
+    """Names of known mods next to the game (they work alongside ReShade)."""
+    out = []
+    d3d = folder / "d3d11.dll"
+    if d3d.is_file():
+        try:
+            data = d3d.read_bytes()
+        except OSError:
+            data = b""
+        low = data.lower()
+        if b"edup" in low or b"unofficial patch" in low or b"edvr" in low:
+            out.append("ED-UP")
+        elif b"3dmigoto" in low or (folder / "d3dx.ini").is_file():
+            out.append("EDHM / 3DMigoto")
+        else:
+            out.append("d3d11.dll mod")
+    return out
+
+
+def ingame_installed(folder: Path | None) -> bool:
+    return bool(folder) and (folder / ADDON_FILE).is_file() and reshade_kind(folder) == "addon"
+
+
+def bundled_addon(local_only: bool = False) -> bytes:
+    """merithud.addon64: packed into the program, built next to the script, or downloaded
+    from this version's GitHub release."""
+    here = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    for p in (here / ADDON_FILE, here / "reshade-addon" / "dist" / ADDON_FILE):
+        if p.is_file():
+            return p.read_bytes()
+    if local_only:
+        raise RuntimeError(f"{ADDON_FILE} is not packed into this program")
+    for tag in (f"download/v{__version__}", "latest/download"):
+        try:
+            data = _http_get(f"https://github.com/{REPO}/releases/{tag}/{ADDON_FILE}")
+        except OSError:
+            continue
+        if data[:2] == b"MZ":
+            return data
+    raise RuntimeError(tr("Could not get {file} (no internet connection?)").format(file=ADDON_FILE))
+
+
+def reshade_dll() -> bytes:
+    """ReShade64.dll from the official ReShade setup (cached, checked against its hash)."""
+    import hashlib
+    import io
+    import zipfile
+    cache = data_dir() / f"ReShade_Setup_{RESHADE_VERSION}_Addon.exe"
+    data = cache.read_bytes() if cache.is_file() else b""
+    if hashlib.sha256(data).hexdigest() != RESHADE_SHA256:
+        try:
+            data = _http_get(RESHADE_URL)
+        except OSError as e:
+            raise RuntimeError(tr("Could not download ReShade from reshade.me ({err})").format(err=e))
+        if hashlib.sha256(data).hexdigest() != RESHADE_SHA256:
+            raise RuntimeError(tr("The ReShade download did not match the expected file."))
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(data)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:  # the setup carries its DLLs as a zip
+        return z.read("ReShade64.dll")
+
+
+RESHADE_INI = """[GENERAL]
+PresetPath=.\\ReShadePreset.ini
+[OVERLAY]
+TutorialProgress=4
+"""
+
+
+def install_ingame(folder: Path) -> str:
+    """Put ReShade (if needed) and the MeritHUD add-on into the game folder. Returns a short
+    report; raises RuntimeError with a readable message, PermissionError if admin rights are
+    needed."""
+    kind = reshade_kind(folder)
+    if kind == "other":
+        raise RuntimeError(tr(
+            "Another mod already uses dxgi.dll in the game folder, so ReShade cannot be added. "
+            "Use the browser view instead (Settings → Browser view)."))
+    addon = bundled_addon()
+    added: list[str] = []
+    marker = folder / SETUP_MARKER
+    if marker.is_file():
+        added = [x for x in marker.read_text().split() if x]
+    if kind != "addon":  # none, or ReShade without add-on support: install the add-on edition
+        dll = reshade_dll()
+        if kind == "standard":
+            backup = folder / "dxgi.dll.before-merithud"
+            if not backup.exists():
+                (folder / "dxgi.dll").replace(backup)
+                added.append(backup.name)
+        (folder / "dxgi.dll").write_bytes(dll)
+        added.append("dxgi.dll")
+        ini = folder / "ReShade.ini"
+        if not ini.exists():
+            ini.write_text(RESHADE_INI)
+            added.append("ReShade.ini")
+    (folder / ADDON_FILE).write_bytes(addon)
+    added.append(ADDON_FILE)
+    marker.write_text("\n".join(dict.fromkeys(added)) + "\n")
+    note = {"": tr("ReShade {v} and the MeritHUD add-on were installed.").format(v=RESHADE_VERSION),
+            "standard": tr("ReShade was switched to the edition with add-on support (your "
+                           "effects and settings stay) and the MeritHUD add-on was added."),
+            "addon": tr("The MeritHUD add-on was added to your ReShade.")}[kind]
+    return note
+
+
+def remove_ingame(folder: Path) -> str:
+    """Undo install_ingame: remove what MeritHUD added, restore an earlier ReShade."""
+    marker = folder / SETUP_MARKER
+    added = marker.read_text().split() if marker.is_file() else [ADDON_FILE]
+    for name in added:
+        if name in ("dxgi.dll.before-merithud",):
+            continue
+        p = folder / name
+        if p.is_file():
+            p.unlink()
+    backup = folder / "dxgi.dll.before-merithud"
+    if backup.is_file():
+        backup.replace(folder / "dxgi.dll")
+    for extra in ("ReShade.log", "ReShade.log1", "ReShadePreset.ini") if "dxgi.dll" in added \
+            and not (folder / "dxgi.dll").exists() else ():
+        (folder / extra).unlink(missing_ok=True)
+    marker.unlink(missing_ok=True)
+    return tr("The in-game overlay was removed from the game folder.")
+
+
+def run_elevated(*flags: str) -> int:
+    """Windows: run MeritHUD with admin rights (UAC prompt) and wait; returns its exit code,
+    or -1 when the user declined."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SEI(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("fMask", ctypes.c_ulong),
+                    ("hwnd", wintypes.HWND), ("lpVerb", wintypes.LPCWSTR),
+                    ("lpFile", wintypes.LPCWSTR), ("lpParameters", wintypes.LPCWSTR),
+                    ("lpDirectory", wintypes.LPCWSTR), ("nShow", ctypes.c_int),
+                    ("hInstApp", wintypes.HINSTANCE), ("lpIDList", ctypes.c_void_p),
+                    ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY),
+                    ("dwHotKey", wintypes.DWORD), ("hIcon", wintypes.HANDLE),
+                    ("hProcess", wintypes.HANDLE)]
+    import subprocess
+    exe, extra = launch_command()
+    ctypes.windll.ole32.CoInitializeEx(None, 0x2 | 0x4)  # needed on a worker thread
+    sei = SEI()
+    sei.cbSize = ctypes.sizeof(SEI)
+    sei.fMask = 0x00000040  # SEE_MASK_NOCLOSEPROCESS
+    sei.lpVerb = "runas"
+    sei.lpFile = exe
+    sei.lpParameters = subprocess.list2cmdline([*extra, *flags])
+    sei.nShow = 0
+    if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(sei)):
+        return -1
+    ctypes.windll.kernel32.WaitForSingleObject(sei.hProcess, 0xFFFFFFFF)
+    code = wintypes.DWORD()
+    ctypes.windll.kernel32.GetExitCodeProcess(sei.hProcess, ctypes.byref(code))
+    ctypes.windll.kernel32.CloseHandle(sei.hProcess)
+    return code.value
+
+
+def setup_ingame(folder: Path, remove: bool = False) -> tuple[bool, str]:
+    """Install or remove, asking for admin rights on Windows when the folder needs them."""
+    try:
+        return True, (remove_ingame(folder) if remove else install_ingame(folder))
+    except PermissionError:
+        if sys.platform != "win32":
+            return False, tr("No permission to write to {folder}.").format(folder=folder)
+        code = run_elevated("--remove-ingame" if remove else "--setup-ingame", str(folder))
+        if code == 0:
+            return True, tr("Done (with admin rights).")
+        if code == -1:
+            return False, tr("Admin rights were declined, nothing was changed.")
+        return False, tr("The setup with admin rights failed (code {code}).").format(code=code)
+    except (RuntimeError, OSError) as e:
+        return False, str(e)
+
+
+def proton_hint() -> str:
+    return tr("Linux/Proton: add WINEDLLOVERRIDES=\"dxgi=n,b\" in front of %command% in "
+              "Elite's Steam launch options, so the game loads ReShade.")
+
+
+def overlay_status(opt, journal: Path | None) -> list[str]:
+    """Plain-text lines about how the HUD reaches the game (for --overlay-status)."""
+    folder = game_dir(opt)
+    mode = game_display_mode(journal)
+    lines = [f"display mode: {mode or 'unknown'}", f"game folder: {folder or 'not found'}"]
+    if folder:
+        lines.append(f"dxgi.dll: {reshade_kind(folder) or 'none'}")
+        lines.append(f"in-game overlay installed: {ingame_installed(folder)}")
+        mods = other_graphics_mods(folder)
+        if mods:
+            lines.append("other mods: " + ", ".join(mods))
+    return lines
 
 
 def apply_settings(opt, cfg: dict) -> None:
@@ -2248,8 +2622,9 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
                 self._apply_visibility()
 
         def _apply_visibility(self) -> None:
+            # the desktop window steps aside while the in-game overlay draws the panel
             want = self.preview or (args.window and (self.running or not args.wait)
-                                    and not self.user_hidden)
+                                    and not self.user_hidden and not self.web.ingame_active())
             if want and not self.isVisible():
                 self.show()
             elif not want and self.isVisible():
@@ -3059,7 +3434,7 @@ def make_config_window(overlay_cls, state):
             self.web_port.setGroupSeparatorShown(False)
             self.web_lan = QCheckBox(tr("Also for other devices in the network (phone, tablet)"))
             self.window_cb = QCheckBox(tr("Overlay window on the desktop"))
-            self.ingame_cb = QCheckBox(tr("In-game overlay (ReShade add-on, for exclusive fullscreen)"))
+            self.ingame_cb = QCheckBox(tr("Feed the in-game overlay (ReShade add-on)"))
             self.web_url = QLabel()
             self.web_url.setTextInteractionFlags(Qt.TextSelectableByMouse)
             f.addRow("", self.web_cb)
@@ -3069,10 +3444,9 @@ def make_config_window(overlay_cls, state):
             f.addRow("", self.window_cb)
             f.addRow("", self.ingame_cb)
             ingame_hint = QLabel(tr(
-                "Draws the HUD inside the game itself, also in exclusive fullscreen. Needs "
-                "ReShade with add-on support and merithud.addon64 next to the game (see the "
-                "README). Turn off the overlay window above when you use it in borderless "
-                "mode, or you see the HUD twice."))
+                "The in-game overlay draws the HUD inside the game, also in exclusive "
+                "fullscreen. Set it up with one click in the launcher (\"In game\"). While it "
+                "draws, the desktop window hides by itself."))
             ingame_hint.setWordWrap(True)
             ingame_hint.setObjectName("hint")
             f.addRow("", ingame_hint)
@@ -3532,9 +3906,8 @@ def make_launcher_window(overlay_cls, reader, state):
     """The start window: status, start/stop the HUD, settings, shortcuts."""
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtGui import QPixmap
-    from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel,
-                                   QMessageBox,
-                                   QPushButton, QVBoxLayout, QWidget)
+    from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout,
+                                   QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
     class LauncherWindow(QWidget):
         def __init__(self) -> None:
@@ -3564,8 +3937,25 @@ def make_launcher_window(overlay_cls, reader, state):
                 self.mode_box.addItem(tr(name), key)
             self.mode_box.setCurrentIndex(max(self.mode_box.findData(CONFIG_OPTS.mode), 0))
             self.mode_box.currentIndexChanged.connect(self._mode_changed)
+            # how the HUD reaches the game: desktop window or in-game overlay
+            self.st_ingame = QLabel()
+            self.st_ingame.setWordWrap(True)
+            self.btn_ingame = QPushButton()
+            self.btn_ingame.clicked.connect(self._ingame_clicked)
+            ingame_box = QVBoxLayout()
+            ingame_box.setContentsMargins(0, 0, 0, 0)
+            ingame_box.addWidget(self.st_ingame)
+            ingame_row = QHBoxLayout()
+            ingame_row.addWidget(self.btn_ingame)
+            ingame_row.addStretch(1)
+            ingame_box.addLayout(ingame_row)
+            ingame_w = QWidget()
+            ingame_w.setLayout(ingame_box)
+            self.ingame_action = ""
+            self.ingame_job = None
             for row, (name, lab) in enumerate(((tr("Commander"), self.st_cmdr),
                                                ("Elite", self.st_game), ("HUD", self.st_hud),
+                                               (tr("In game"), ingame_w),
                                                (tr("Journal"), self.st_journal),
                                                (tr("Mode"), self.mode_box))):
                 key = QLabel(name)
@@ -3615,9 +4005,13 @@ def make_launcher_window(overlay_cls, reader, state):
             lay.addLayout(bottom)
             self.setMinimumWidth(460)
             self._update()
+            self._ingame_update()
             timer = QTimer(self)
             timer.timeout.connect(self._update)
             timer.start(2000)
+            slow = QTimer(self)  # reads the game's files: not every two seconds
+            slow.timeout.connect(self._ingame_update)
+            slow.start(10000)
             self._release = None
             if CONFIG_OPTS.check_updates and not getattr(CONFIG_OPTS, "screenshot", None):
                 import threading
@@ -3649,6 +4043,104 @@ def make_launcher_window(overlay_cls, reader, state):
                     f' <a href="{rel[1]}" style="color:#121212">{tr("Download")}</a>')
                 self.update_label.show()
                 self.adjustSize()
+
+        # -- in-game overlay (exclusive fullscreen)
+        def _ingame_update(self) -> None:
+            if self.ingame_job is not None:
+                return
+            folder = game_dir(CONFIG_OPTS)
+            mode = game_display_mode(reader.folder)
+            mods = other_graphics_mods(folder) if folder else []
+            extra = ("\n" + tr("{mods} found: works alongside.").format(mods=", ".join(mods))
+                     if mods else "")
+            self.btn_ingame.setEnabled(True)
+            self.btn_ingame.setObjectName("")
+            if not folder:
+                text, self.ingame_action = tr("Game folder not found."), "choose"
+                button = tr("Choose game folder…")
+            elif ingame_installed(folder):
+                text = tr("✓ In-game overlay installed: the HUD shows in every display mode.")
+                self.ingame_action, button = "remove", tr("Remove in-game overlay")
+            elif reshade_kind(folder) == "other":
+                text = tr("Another mod uses dxgi.dll, so the in-game overlay cannot be added. "
+                          "In exclusive fullscreen use the browser view (Settings → Browser view).")
+                self.ingame_action, button = "", tr("Set up in-game overlay")
+                self.btn_ingame.setEnabled(False)
+            elif mode == "fullscreen":
+                text = tr("⚠ Elite runs in exclusive fullscreen: no window can show over it. "
+                          "One click sets up the in-game overlay.")
+                self.ingame_action, button = "install", tr("Set up in-game overlay")
+                self.btn_ingame.setObjectName("big")
+            else:
+                text = (tr("✓ Elite runs borderless: the HUD shows as it is.") if mode
+                        else tr("Borderless works as it is. For exclusive fullscreen set up the "
+                                "in-game overlay."))
+                self.ingame_action, button = "install", tr("Set up in-game overlay (for fullscreen)")
+            self.st_ingame.setText(text + extra)
+            self.btn_ingame.setText(button)
+            self.btn_ingame.style().unpolish(self.btn_ingame)
+            self.btn_ingame.style().polish(self.btn_ingame)
+
+        def _ingame_clicked(self) -> None:
+            if self.ingame_action == "choose":
+                exe, _f = QFileDialog.getOpenFileName(
+                    self, tr("Where is EliteDangerous64.exe?"), str(Path.home()),
+                    f"{GAME_EXE} ({GAME_EXE})")
+                if exe:
+                    cfg = load_config()
+                    cfg["game_dir"] = CONFIG_OPTS.game_dir = str(Path(exe).parent)
+                    save_config(cfg)
+                self._ingame_update()
+                return
+            folder = game_dir(CONFIG_OPTS)
+            if not folder or not self.ingame_action:
+                return
+            remove = self.ingame_action == "remove"
+            if remove:
+                msg = tr("Remove ReShade and the MeritHUD add-on from the game folder?\n\n"
+                         "{folder}").format(folder=folder)
+            else:
+                need = reshade_kind(folder) != "addon"
+                msg = tr("MeritHUD will put the in-game overlay into the game folder:\n\n"
+                         "{folder}\n\n").format(folder=folder)
+                if need:
+                    msg += tr("It downloads ReShade {v} from reshade.me (a free, widely used "
+                              "graphics add-on host; no effects are turned on) and adds the "
+                              "MeritHUD add-on.").format(v=RESHADE_VERSION)
+                else:
+                    msg += tr("ReShade is already there; only the MeritHUD add-on is added.")
+                msg += "\n\n" + tr("Elite then shows the HUD inside the game, in every display "
+                                    "mode. You can remove it here at any time.")
+                if sys.platform == "win32":
+                    msg += " " + tr("Windows may ask for admin rights.")
+            if QMessageBox.question(self, "MeritHUD", msg) != QMessageBox.Yes:
+                return
+            import threading
+            self.btn_ingame.setEnabled(False)
+            self.btn_ingame.setText(tr("Please wait…"))
+            self.ingame_job: list = [None]  # [result] once the worker thread is done
+            job = self.ingame_job
+            threading.Thread(target=lambda: job.__setitem__(0, setup_ingame(folder, remove)),
+                             daemon=True).start()
+            timer = QTimer(self)
+
+            def poll() -> None:
+                if job[0] is None:
+                    return
+                timer.stop()
+                ok, text = job[0]
+                self.ingame_job = None
+                if ok and not remove:
+                    cfg = load_config()  # the HUD must feed the add-on
+                    cfg["ingame"] = CONFIG_OPTS.ingame = True
+                    save_config(cfg)
+                    text += "\n\n" + (tr("Start the HUD and (re)start Elite: the HUD then appears "
+                                          "inside the game.") if sys.platform == "win32"
+                                       else proton_hint())
+                (QMessageBox.information if ok else QMessageBox.warning)(self, "MeritHUD", text)
+                self._ingame_update()
+            timer.timeout.connect(poll)
+            timer.start(200)
 
         def _toggle_hud(self) -> None:
             if running_instance():
@@ -3775,6 +4267,13 @@ def main() -> None:
     ap.add_argument("--ingame", action=bo,
                     help="feed the in-game overlay (ReShade add-on merithud.addon64), which "
                          "also works in exclusive fullscreen (saved)")
+    ap.add_argument("--game-dir", help="folder with EliteDangerous64.exe; '' = find it (saved)")
+    ap.add_argument("--setup-ingame", nargs="?", const="", metavar="DIR",
+                    help="install the in-game overlay (ReShade + add-on) into the game folder")
+    ap.add_argument("--remove-ingame", nargs="?", const="", metavar="DIR",
+                    help="remove the in-game overlay from the game folder")
+    ap.add_argument("--overlay-status", action="store_true",
+                    help="print the display mode, game folder and in-game overlay state")
     ap.add_argument("--check-updates", action=bo,
                     help="look for a newer release on GitHub in the launcher (saved)")
     ap.add_argument("--language", choices=["auto", "en", "de"],
@@ -3789,11 +4288,15 @@ def main() -> None:
     ap.add_argument("--sessions", action="store_true", help="print the session log and exit")
     ap.add_argument("--quit", action="store_true", help="stop the running overlay and exit")
     ap.add_argument("--once", action="store_true", help="print the current values and exit")
-    ap.add_argument("--screenshot", help=argparse.SUPPRESS)  # save a picture and quit (docs)
+    ap.add_argument("--screenshot", help=argparse.SUPPRESS)
+    ap.add_argument("--write-addon", type=Path, help=argparse.SUPPRESS)  # build smoke test  # save a picture and quit (docs)
     args = ap.parse_args()
     migrate_old_name()
     if args.write_icon:
         write_icon(args.write_icon)
+        return
+    if args.write_addon:
+        args.write_addon.write_bytes(bundled_addon(local_only=True))
         return
     if args.install:
         remove_old_launchers()
@@ -3833,6 +4336,21 @@ def main() -> None:
         if args.hud or args.once:
             sys.exit("Journal folder not found; set it with --config or --journal-dir")
         folder = Path.home()  # the settings window lets the user pick it
+    if args.setup_ingame is not None or args.remove_ingame is not None:
+        remove = args.remove_ingame is not None
+        given = args.remove_ingame if remove else args.setup_ingame
+        target = Path(given) if given else game_dir(args)
+        if not target or not (target / GAME_EXE).is_file():
+            sys.exit("game folder not found; give it: --setup-ingame \"<folder with "
+                     f"{GAME_EXE}>\"")
+        ok, msg = setup_ingame(target, remove)
+        print(msg)
+        if ok and not remove and sys.platform != "win32":
+            print(proton_hint())
+        sys.exit(0 if ok else 1)
+    if args.overlay_status:
+        print("\n".join(overlay_status(args, folder if folder.is_dir() else None)))
+        return
     state = State()
     reader = JournalReader(folder, state)
     reader.bootstrap()

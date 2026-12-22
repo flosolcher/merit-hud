@@ -152,7 +152,7 @@ def shoot(journal: Path, cfg: Path, out: Path, *extra: str) -> None:
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=str(cfg),
                XDG_DATA_HOME=str(cfg), APPDATA=str(cfg))
     cmd = [sys.executable, str(ROOT / "merithud.py"), "--journal-dir", str(journal),
-           "--no-wait", "--no-sound", "--language", "en", "--mode-hotkey", "", "--no-tray",
+           "--no-wait", "--no-sound", "--language", "en", "--mode-hotkey", "", "--no-tray", "--no-ingame",
            "--screenshot", str(out), *extra]
     subprocess.run(cmd, env=env, check=True, timeout=60)
 

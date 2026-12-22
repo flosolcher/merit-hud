@@ -2,9 +2,9 @@
 FROM tobix/pywine:3.12 AS build
 RUN wine python -m pip install --no-cache-dir pyinstaller PySide6
 WORKDIR /src
-COPY merithud.py build/icon.ico ./
+COPY merithud.py build/icon.ico reshade-addon/dist/merithud.addon64 ./
 RUN wine pyinstaller --noconfirm --onefile --windowed --name merithud --icon icon.ico \
-        merithud.py
+        --add-data "merithud.addon64;." merithud.py
 
 FROM scratch
 COPY --from=build /src/dist/merithud.exe /merithud-windows.exe

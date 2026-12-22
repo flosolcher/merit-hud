@@ -30,8 +30,8 @@ Get the latest program from the [Releases](../../releases/latest) page:
 - **Windows 10/11:** `merithud-windows.exe`
 - **Linux** (Debian 12+, Ubuntu 24.04+, Arch/Manjaro, …): `merithud-linux`, then
   `chmod +x merithud-linux`
-- Optional, for **exclusive fullscreen**: `merithud.addon64`, the in-game overlay (see
-  [Exclusive fullscreen](#exclusive-fullscreen))
+- `merithud.addon64` is only needed for a manual setup of the in-game overlay; the Windows
+  program has it built in (see [Exclusive fullscreen](#exclusive-fullscreen))
 
 No installation and no Python needed. **Double-click it**: the launcher shows whether Elite
 and the HUD are running and has buttons to start/stop the HUD, open the settings and the
@@ -43,11 +43,9 @@ publisher", because the program is not code-signed (a certificate costs a few hu
 year). Click **More info → Run anyway**. The program is built from this repository's source by
 GitHub Actions; you can check the [build logs](../../actions) or build it yourself (see below).
 
-> **Borderless or fullscreen:** the overlay window needs Elite in **borderless** mode
-> (Options → Graphics → Display → Fullscreen mode: "Borderless", German "Randlos"). In
-> exclusive *Fullscreen* the game takes over the screen and no window can draw on top. If you
-> must play in exclusive fullscreen, use the in-game overlay or the browser view instead: see
-> [Exclusive fullscreen](#exclusive-fullscreen).
+> **Any display mode:** in **borderless** and **windowed** mode the HUD works as it is. For
+> exclusive **fullscreen** click **Set up in-game overlay** in the launcher once: the launcher
+> sees which mode Elite uses and tells you. See [Exclusive fullscreen](#exclusive-fullscreen).
 
 ## Sections
 
@@ -156,69 +154,59 @@ needs a restart of the overlay.
 
 ### Exclusive fullscreen
 
-In exclusive fullscreen no desktop window can draw over the game (the Steam and Discord
-overlays only work there because they draw inside the game). MeritHUD offers two ways, both in
-the settings under **Browser view**. Pick one, or use both:
+In exclusive fullscreen the game takes over the screen, and no window can draw on top (the
+Steam and Discord overlays only work there because they draw inside the game). MeritHUD can do
+the same.
 
-**1. In-game overlay (ReShade add-on).** The panel is drawn inside the game, exactly like the
-desktop overlay, in the same corner, and Ctrl+Shift+H hides it. Set up once:
+**The easy way: one button.** Open MeritHUD (the launcher). The line **In game** shows which
+display mode Elite uses. Click **Set up in-game overlay** and confirm. That's all: start the
+HUD and Elite, and the panel appears inside the game, in the same corner and with the same
+look, in every display mode. Ctrl+Shift+H still hides it, and the desktop window steps aside
+by itself while the game draws the panel, so you never see it twice.
 
-1. **Find the game folder** with `EliteDangerous64.exe`:
-   - **Steam:** right-click Elite Dangerous in the library → Manage → Browse local files, then
-     open `Products\elite-dangerous-odyssey-64`.
-   - **Epic:** usually `C:\Program Files\Epic Games\EliteDangerous\Products\elite-dangerous-odyssey-64`.
-   - **Frontier store:** the install folder chosen in the launcher, then the same `Products\…`
-     folder.
+What the button does, so you know:
 
-   `elite-dangerous-odyssey-64` is the live game (Odyssey and Horizons). If you play
-   **Legacy**, use `elite-dangerous-64` instead.
-2. **Install ReShade:** on [reshade.me](https://reshade.me) download the version
-   **"with full add-on support"** (the plain version cannot load add-ons). Run it:
-   - choose the game: "Browse…" → `EliteDangerous64.exe` from step 1,
-   - rendering API: **DirectX 10/11/12**,
-   - effect packages: click **Uncheck all** / skip, and skip the add-on list too. MeritHUD
-     needs no effects; ReShade is only the host for the add-on.
-3. **Copy `merithud.addon64`** from the release into the same folder, next to
-   `EliteDangerous64.exe`.
-4. **In MeritHUD:** open the settings (launcher → Settings), tab **Browser view**, tick
-   **In-game overlay** and click Save. If you sometimes play in borderless too, also untick
-   **Overlay window on the desktop**, otherwise you see the panel twice there.
+- It finds the game folder (Steam, Epic or Frontier store; if not, it asks you once where
+  `EliteDangerous64.exe` is).
+- It downloads [ReShade](https://reshade.me) 6.9.1 from reshade.me, the free graphics add-on
+  host many commanders use for shaders, checks the file, and puts it into the game folder as
+  `dxgi.dll`, with no effects turned on. If you already have ReShade, it keeps your effects and
+  settings and only switches it to the edition that loads add-ons.
+- It adds the MeritHUD add-on `merithud.addon64`, which draws the panel. MeritHUD hands it the
+  picture over `127.0.0.1` once a second; nothing leaves the PC.
+- Windows may ask for admin rights when the game is in `C:\Program Files`.
 
-Then just play: start the HUD (launcher → Start HUD) and Elite, in any order. The panel appears
-within a second or two. On the first start ReShade shows a short banner at the top; its menu
-opens with **Home** (German keyboards: **Pos1**), and its Add-ons tab lists MeritHUD.
+**Remove it** with the same button (it then says **Remove in-game overlay**): MeritHUD deletes
+what it added and puts back a ReShade you had before.
 
-Corner, distance from the edges, size and opacity come from **Position & look** in the
-settings. In exclusive fullscreen the game may run at another resolution than the desktop; if
-the panel looks too small or too big there, change **Size** and save (a running HUD picks it up
-at once).
-
-**Other mods:** ReShade installs itself as `dxgi.dll`, so it can sit next to mods that use
-`d3d11.dll`. **ED-UP** (ED Unofficial Patch, upscaling) says in its own docs that it runs
-alongside ReShade with no setting needed; if the game then hangs at start or ED-UP's F8 menu
-stops working, rename ReShade's `dxgi.dll` to test without it. **EDHM** also works with
-ReShade (and with ED-UP, which chains to it through its `real_dll` setting).
-
-**To remove it:** delete `merithud.addon64` from the game folder. To remove ReShade too, run
-its setup again, pick the game and choose **Uninstall**.
-
-MeritHUD renders the panel and hands it to the add-on over `127.0.0.1` once a second; nothing
-leaves the PC. Elite has no anti-cheat that objects to ReShade, which many commanders use for
-shaders. Under Linux/Proton ReShade works too (`WINEDLLOVERRIDES="dxgi=n,b"`), but there
-borderless is the easier way.
+**Other mods:** ReShade uses `dxgi.dll`, so it sits next to mods that use `d3d11.dll`.
+**ED-UP** (ED Unofficial Patch, upscaling) says in its own docs that it runs alongside ReShade
+with no setting needed; the launcher shows when it finds ED-UP or EDHM. If the game then hangs
+at start or ED-UP's F8 menu stops working, remove the in-game overlay with the button and use
+the browser view instead. If another mod already uses `dxgi.dll`, the launcher says so and
+points you to the browser view.
 
 **If the panel does not show in the game:**
 
-- ReShade must be the **add-on** edition: its banner says "with full add-on support", and the
-  Add-ons tab (Home / Pos1 key) lists MeritHUD. If MeritHUD is missing there, `merithud.addon64` is
-  not next to `EliteDangerous64.exe`, or a ReShade version from before 6.0 is installed.
-- MeritHUD must be running with **In-game overlay** ticked and saved. To check, open
-  `http://localhost:8765/panel.png` in a browser while it runs: it should show the panel. The
-  add-on shows nothing while MeritHUD is stopped, and Ctrl+Shift+H hides it.
-- The add-on reads the port from `%APPDATA%\merithud.json`; after changing the port, give it
-  ten seconds.
-- `ReShade.log` next to the game lists errors. The add-on is built for ReShade 6.9; if a much
-  newer ReShade refuses it, please open an issue.
+- The HUD must be running (launcher → Start HUD), and the launcher's **In game** line must say
+  "installed". Restart Elite after the setup.
+- To check that MeritHUD hands out the panel, open `http://localhost:8765/panel.png` in a
+  browser while the HUD runs: it should show the panel.
+- ReShade's menu opens with **Home** (German keyboards: **Pos1**); its Add-ons tab should list
+  MeritHUD. `ReShade.log` in the game folder lists errors.
+- Size, corner and opacity come from **Position & look** in the settings. In fullscreen the
+  game may use another resolution than the desktop: if the panel looks too small or too big,
+  change **Size** and save.
+
+**Linux/Proton:** borderless works there as it is. If you want the in-game overlay anyway, the
+button works too, and Elite's Steam launch options need `WINEDLLOVERRIDES="dxgi=n,b"` in front
+of `%command%`.
+
+**Manual setup** (if the button cannot write to the game folder): install ReShade **with full
+add-on support** from reshade.me for `EliteDangerous64.exe` (API DirectX 10/11/12, skip the
+effects), and copy `merithud.addon64` from the release next to `EliteDangerous64.exe`. On the
+command line: `merithud --setup-ingame` / `--remove-ingame`, optionally with the game folder,
+and `merithud --overlay-status` to see what MeritHUD detects.
 
 **2. Browser view.** MeritHUD serves the panel as a web page. Turn it on in the settings: tab
 **Browser view** → tick **Show the HUD as a web page** → Save (or `--web`). The tab shows the
@@ -343,7 +331,10 @@ are remembered.
 | `--journal-dir PATH` | Journal folder; `--journal-dir ""` = detect again (saved) |
 | `--language auto` | Language of the windows: `auto` (system), `en`, `de` (saved) |
 | `--tray` / `--no-tray` | Tray icon while the HUD runs (saved) |
-| `--ingame` / `--no-ingame` | Feed the in-game overlay (ReShade add-on) (saved) |
+| `--ingame` / `--no-ingame` | Feed the in-game overlay (ReShade add-on); on by default (saved) |
+| `--setup-ingame [DIR]` / `--remove-ingame [DIR]` | Install / remove the in-game overlay in the game folder |
+| `--overlay-status` | Print the display mode, game folder and in-game overlay state |
+| `--game-dir PATH` | Folder with `EliteDangerous64.exe`; `""` = find it (saved) |
 | `--web` / `--no-web` | Browser view: the panel as a web page (saved) |
 | `--web-port 8765` | Port of the browser view and the in-game overlay (saved) |
 | `--web-lan` / `--no-web-lan` | Browser view for other devices in the network too (saved) |
