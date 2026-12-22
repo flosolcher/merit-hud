@@ -19,7 +19,7 @@ for the Steam overlay or a phone.
 
 **Modes** for building, trading and mining (Ctrl+Shift+M steps through them in the game):
 
-![construction, trade and mining sections](docs/modes.png)
+![construction, trade, mining and Powerplay cargo sections](docs/modes.png)
 
 *Screenshots use a generated demo journal (`python3 tools/make_screenshots.py`).*
 
@@ -64,6 +64,7 @@ All sections are optional, and you choose their order (see below):
 | `construction` | Colonisation site you worked on last: progress, tonnes missing, trips at your cargo capacity, the missing commodities with what is aboard, on your carrier or for sale where you are docked; tonnes delivered per hour |
 | `trade` | Trade profit and CR/h this session, cargo with average purchase price, sell price and margin at the station you are docked at |
 | `mining` | Refined tonnes and t/h, last prospector result (materials, content, motherlode), cracked asteroids, limpets |
+| `ppcargo` | Powerplay goods: how many units one pickup gives at your rank, the next step, units aboard, pickups to fill the hold, collected/delivered this session ([how it is calculated](#powerplay-goods-per-pickup)) |
 
 Rank thresholds: 2,000 / 5,000 / 9,000 / 15,000 for ranks 2–5, then 8,000 more per rank
 (checked against the journal). The weekly tick is assumed to be Thursday 07:00 UTC; change it
@@ -285,6 +286,32 @@ itself stays English, like the game's own abbreviations.
 If several commanders play on one PC (or you have more than one account), MeritHUD keeps each
 commander's values apart, the **merit goal is saved per commander**, and the statistics have a
 commander selector.
+
+## Powerplay goods per pickup
+
+How many Powerplay goods one pickup gives depends only on your Powerplay rank (Powerplay 2.0).
+Fitted to 345 pickups of two commanders, ranks 0–75, with b = rank ÷ 5 rounded down:
+
+| Ranks | Units per pickup |
+|---|---|
+| 0–19 | 20 + 5·b (20, 25, 30, 35) |
+| 20–59 | 10·b (40, 50 … 110) |
+| 60 and up | 15·b − 60 (120, 135, 150, 165 …) |
+
+Every 5 ranks the amount grows by 5 up to rank 20, by 10 up to rank 60, and by 15 above.
+Pickups can follow each other without waiting; only the hold limits how much you carry.
+Ranks 25–34 have no data yet (the formula predicts 50 and 60), and rank 0 gave 15 in the one
+pickup seen.
+
+The `ppcargo` section marks a value from the formula with `≈`. Once you collect at a rank, it
+uses the amount from your own journal instead.
+
+**Help improve it:** the data is in [tools/pp_pickups.csv](tools/pp_pickups.csv) (commanders
+as anonymous hashes). Add your journals and check the formula:
+
+```sh
+python3 tools/pp_pickups.py "<journal folder or .zip>"
+```
 
 ## Features besides the sections
 

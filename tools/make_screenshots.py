@@ -105,6 +105,10 @@ def demo_journal(folder: Path) -> None:
         Ship_Localised="Anaconda", ScanStage=3, PilotName_Localised="Vex Harrow", PilotRank="Deadly",
         ShieldHealth=37.5, HullHealth=81.0, Faction="Nanomam Crimson Gang", LegalStatus="Wanted",
         Bounty=412_000)
+    add(now - timedelta(minutes=6), "PowerplayCollect", Power=POWER, Type="restrictedintel",
+        Type_Localised="Restricted Intel", Count=40)
+    add(now - timedelta(minutes=5), "PowerplayCollect", Power=POWER, Type="restrictedintel",
+        Type_Localised="Restricted Intel", Count=40)
     name = f"Journal.{now.strftime('%Y-%m-%dT%H%M%S')}.01.log"
     (folder / name).write_text("\n".join(json.dumps(e) for e in ev) + "\n", encoding="utf-8")
 
@@ -113,8 +117,9 @@ def demo_journal(folder: Path) -> None:
         {"timestamp": ts(now), "event": "Status", "Flags": flags, "Pips": [4, 2, 6],
          "Fuel": {"FuelMain": 51.2, "FuelReservoir": 0.6}, "LegalState": "Clean"}))
     (folder / "Cargo.json").write_text(json.dumps(
-        {"timestamp": ts(now), "event": "Cargo", "Vessel": "Ship", "Count": 152, "Inventory": [
+        {"timestamp": ts(now), "event": "Cargo", "Vessel": "Ship", "Count": 232, "Inventory": [
             {"Name": "gold", "Name_Localised": "Gold", "Count": 96},
+            {"Name": "restrictedintel", "Name_Localised": "Restricted Intel", "Count": 80},
             {"Name": "titanium", "Name_Localised": "Titanium", "Count": 32},
             {"Name": "drones", "Name_Localised": "Limpet", "Count": 24}]}))
     (folder / "NavRoute.json").write_text(json.dumps({"timestamp": ts(now), "event": "NavRoute", "Route": [
@@ -244,6 +249,10 @@ def main() -> None:
             shoot(journal, cfg, out, "--hud", "--hotkey", "", "--mode-hotkey", "", "--mode", mode,
                   "--no-auto-hide")
             panels.append(out)
+        out = tmp / "ppcargo.png"  # Powerplay goods (part of the Powerplay mode)
+        shoot(journal, cfg, out, "--hud", "--hotkey", "", "--mode-hotkey", "", "--mode", "custom",
+              "--sections", "ppcargo", "--no-auto-hide")
+        panels.append(out)
         side_by_side(panels, DOCS / "modes.png")
     print("wrote", ", ".join(str(p.relative_to(ROOT)) for p in sorted(DOCS.glob("*.png"))))
 

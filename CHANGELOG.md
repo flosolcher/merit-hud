@@ -2,6 +2,18 @@
 
 All notable changes to MeritHUD. Versions follow [semantic versioning](https://semver.org/).
 
+## [1.6.0] – 2026-12-22
+
+### Added
+- `ppcargo` section (also in the Powerplay mode): how many Powerplay goods one pickup gives at
+  your rank, the next step, units aboard, pickups to fill the hold, collected and delivered
+  this session. Shows by itself while you carry Powerplay goods.
+- Units per pickup formula, fitted to 345 pickups of two commanders (ranks 0–75): +5 per five
+  ranks up to rank 20, +10 up to 60, +15 above. Values you collected yourself replace the
+  formula for that rank band.
+- `tools/pp_pickups.py` and `tools/pp_pickups.csv`: the stored pickups and a script that adds
+  journals (folders or zip files) and checks the formula again.
+
 ## [1.5.1] – 2026-12-22
 
 ### Added

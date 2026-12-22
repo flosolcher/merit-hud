@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-__version__ = "1.5.1"  # the release build replaces this with the git tag
+__version__ = "1.6.0"  # the release build replaces this with the git tag
 REPO = "flosolcher/merit-hud"
 PRICES = None  # Prices(), created when online lookups are on
 POLL_MS = 1000
@@ -35,7 +35,7 @@ LOW_RANKS = [0, 0, 2000, 5000, 9000, 15000]
 STEP = 8000
 
 SECTIONS = ["rank", "week", "system", "combat", "target", "fighter", "materials", "route",
-            "construction", "trade", "mining"]
+            "construction", "trade", "mining", "ppcargo"]
 SECTION_HELP = {
     "rank": "Powerplay rank and progress bar to the next rank",
     "week": "merits since the weekly tick, countdown, merits-per-hour graph",
@@ -48,11 +48,12 @@ SECTION_HELP = {
     "construction": "colonisation site: progress, missing commodities, cargo, where to buy",
     "trade": "trade profit, cargo with purchase price, sell price here or nearby",
     "mining": "refined tonnes, last prospector result, motherlodes, limpets",
+    "ppcargo": "Powerplay goods: units per pickup at your rank, aboard, pickups to fill the hold",
 }
 # Modes switch the HUD between activities; "custom" uses the sections chosen in the settings.
 MODES = {
     "custom": None,
-    "powerplay": ["rank", "week", "system", "combat", "target", "route"],
+    "powerplay": ["rank", "week", "system", "ppcargo", "combat", "target", "route"],
     "architect": ["construction", "route"],
     "trading": ["trade", "route"],
     "mining": ["mining", "route"],
@@ -111,6 +112,7 @@ EVENTS = {
     "Repair", "Materials", "MaterialCollected", "MaterialDiscarded", "MaterialTrade",
     "EngineerCraft", "Synthesis", "TechnologyBroker", "MissionCompleted",
     "EngineerContribution", "NavRouteClear", "UnderAttack", "Interdicted", "PowerplayRank",
+    "PowerplayCollect", "PowerplayDeliver",
     "Docked", "Undocked", "ColonisationConstructionDepot", "ColonisationContribution",
     "MarketBuy", "MarketSell", "ProspectedAsteroid", "MiningRefined", "AsteroidCracked",
     "LaunchDrone", "CarrierStats",
@@ -140,7 +142,8 @@ DEFAULTS = {"sections": list(SECTIONS), "bg_alpha": 0.45, "alpha": 1.0, "scale":
 # Values kept separately for each commander (several accounts on one PC).
 CMDR_FIELDS = ["power", "merits", "session_start", "gains", "bounties", "hull", "crew",
                "crew_rank", "has_fighter_bay", "mats", "mat_names", "fuel_cap", "system",
-               "depots", "active_depot", "carrier_id", "carrier_stock", "cost"]
+               "depots", "active_depot", "carrier_id", "carrier_stock", "cost",
+               "pp_seen", "pp_collected", "pp_delivered", "last_pp"]
 
 
 def ckey(name: str | None) -> str:
@@ -307,6 +310,9 @@ DE = {
         "Auch für andere Geräte im Netzwerk (Handy, Tablet)",
     "Overlay window on the desktop": "Overlay-Fenster auf dem Bildschirm",
     "Address": "Adresse",
+    "Powerplay goods: units per pickup at your rank, aboard, pickups to fill the hold":
+        "Powerplay-Waren: Einheiten pro Abholung bei deinem Rang, an Bord, Abholungen bis "
+        "der Frachtraum voll ist",
     "Copy diagnostic info": "Diagnose kopieren",
     "The in-game overlay in the game folder is from an older MeritHUD.":
         "Das Im-Spiel-Overlay im Spielordner stammt von einem älteren MeritHUD.",
@@ -427,6 +433,21 @@ def rank_threshold(rank: int) -> int:
     if rank <= 5:
         return LOW_RANKS[max(rank, 1)]
     return LOW_RANKS[5] + (rank - 5) * STEP
+
+
+PP2_START = "2024-10-29"
+
+
+def pp_per_pickup(rank: int) -> int:
+    """Powerplay goods one pickup gives at a rank (Powerplay 2.0), fitted to 345 pickups of
+    two commanders, ranks 0-75: +5 per 5 ranks up to rank 20, +10 up to 60, +15 above.
+    Ranks 25-34 are not observed yet; tools/pp_pickups.py recalculates it from journals."""
+    b = max(rank, 0) // 5
+    if rank < 20:
+        return 20 + 5 * b
+    if rank < 60:
+        return 10 * b
+    return 15 * b - 60
 
 
 def rank_for_merits(merits: int) -> int:
@@ -558,6 +579,12 @@ class State:
         self.refined_t: deque[float] = deque()
         self.cracked = 0
         self.last_mining = 0.0
+        # Powerplay goods (PowerplayCollect/Deliver)
+        self.pp_types: dict[str, str] = {}          # commodity key -> name
+        self.pp_seen: dict[int, int] = {}           # rank // 5 -> largest pickup seen
+        self.pp_collected = 0                       # this session
+        self.pp_delivered = 0
+        self.last_pp = 0.0
         self.goal_spec = ""  # merit goal of the current commander (text summary)
         self._saved: dict[str, dict] = {}  # other commanders' values
         # Powerplay
@@ -661,6 +688,7 @@ class State:
         self.refined.clear()
         self.refined_t.clear()
         self.cracked = 0
+        self.pp_collected = self.pp_delivered = 0
         self.station = None
 
     def _on_Shutdown(self, ev, live):
@@ -670,6 +698,37 @@ class State:
             self.shutdown = True  # the overlay writes the session summary
         else:
             self.session_open = False
+
+    def _on_PowerplayCollect(self, ev, live):
+        key = ckey(ev.get("Type"))
+        self.pp_types[key] = ev.get("Type_Localised") or key
+        n = int(ev.get("Count", 0))
+        self.pp_collected += n
+        self.last_pp = _ts(ev)
+        # Powerplay 2.0 started 2024-10-29; older pickups followed other rules
+        if self.merits is not None and n and ev.get("timestamp", "") >= PP2_START:
+            band = rank_for_merits(self.merits) // 5
+            self.pp_seen[band] = max(self.pp_seen.get(band, 0), n)
+
+    def _on_PowerplayDeliver(self, ev, live):
+        key = ckey(ev.get("Type"))
+        self.pp_types[key] = ev.get("Type_Localised") or key
+        self.pp_delivered += int(ev.get("Count", 0))
+        self.last_pp = _ts(ev)
+
+    def pp_rank(self) -> int | None:
+        return rank_for_merits(self.merits) if self.merits is not None else None
+
+    def pp_pickup(self, rank: int) -> tuple[int, bool]:
+        """(units per pickup at this rank, measured in your own journal?)"""
+        seen = self.pp_seen.get(rank // 5)
+        return (seen, True) if seen else (pp_per_pickup(rank), False)
+
+    def pp_aboard(self) -> list[tuple[str, int]]:
+        """Powerplay goods in the hold: (name, units), largest first."""
+        out = [(self.pp_types[k], v["count"]) for k, v in self.cargo.items()
+               if k in self.pp_types and v["count"] > 0]
+        return sorted(out, key=lambda x: -x[1])
 
     def _on_PowerplayRank(self, ev, live):
         if live:
@@ -1255,6 +1314,14 @@ def text_summary(state: State, reader: JournalReader) -> list[str]:
                + " ".join(fmt(v) for v in state.hourly()))
     if state.system:
         out.append(f"system {state.system.get('StarSystem')}: {state.system.get('PowerplayState')}")
+    rank = state.pp_rank()
+    if rank is not None:
+        per, measured = state.pp_pickup(rank)
+        aboard = state.pp_aboard()
+        out.append(f"powerplay cargo: {per} per pickup at rank {rank} "
+                   f"({'your journal' if measured else 'formula'}), aboard "
+                   + (", ".join(f"{n} {lab}" for lab, n in aboard) or "none")
+                   + f"; session +{state.pp_collected} collected, {state.pp_delivered} delivered")
     out.append(f"unpaid bounties {fmt(state.unpaid())} CR, session kills {state.session_kills},"
                f" hull {state.hull * 100:.0f}%")
     crank = COMBAT_RANKS[state.crew_rank] if state.crew_rank is not None else "?"
@@ -2480,7 +2547,8 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
 
     base_heights = {"rank": 96, "week": 68, "system": 68, "combat": 66, "target": 66,
                     "fighter": 44, "materials": 66, "route": 50,
-                    "construction": 140, "trade": 96, "mining": 96}
+                    "construction": 140, "trade": 96, "mining": 96,
+                    "ppcargo": 74}
     demo_target = {"Ship": "python", "Ship_Localised": "Python", "PilotName_Localised": "Demo Pirate",
                    "PilotRank": "Deadly", "LegalStatus": "Wanted", "Bounty": 246200,
                    "ShieldHealth": 42.0, "HullHealth": 88.0}
@@ -2708,6 +2776,8 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
                         continue
                     if name == "mining" and now - state.last_mining > 900:
                         continue
+                    if name == "ppcargo" and not state.pp_aboard() and now - state.last_pp > 1800:
+                        continue
                     # only show what matters right now
                     if name == "combat" and not (
                             flags & (FLAG_HARDPOINTS | FLAG_DANGER) or now - state.last_kill < 900
@@ -2738,8 +2808,9 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             return bool(docked_here or need & set(state.cargo) or recent)
 
         def _trade_cargo(self) -> list[tuple[str, dict]]:
-            """Cargo without limpets, largest first."""
-            items = [(k, v) for k, v in state.cargo.items() if k != "drones" and v["count"] > 0]
+            """Cargo without limpets and Powerplay goods (not for sale), largest first."""
+            items = [(k, v) for k, v in state.cargo.items()
+                     if k != "drones" and k not in state.pp_types and v["count"] > 0]
             return sorted(items, key=lambda kv: -kv[1]["count"])
 
         def _docked(self) -> bool:
@@ -3242,6 +3313,44 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
                            f"{best['ly']:.0f} LY") if best else "…"
                     self.text(p, w - 12 * s, y, txt, 7, dim, "r")
                 y += 11 * s
+
+        def draw_ppcargo(self, p, top) -> None:
+            s, w = self.s, self.w
+            rank = state.pp_rank()
+            if rank is None and self.preview:
+                rank = 23
+            if rank is None:
+                self.header(p, top, "POWERPLAY CARGO")
+                self.text(p, 12 * s, top + 18 * s, "WAITING FOR JOURNAL…", 9, dim, bold=True)
+                return
+            per, measured = state.pp_pickup(rank)
+            self.header(p, top, "POWERPLAY CARGO",
+                        f"RANK {rank} · {'' if measured else '≈'}{per} PER PICKUP")
+            aboard = state.pp_aboard()
+            if self.preview and not aboard:
+                aboard = [("Restricted Intel", 120)]
+            total = sum(n for _l, n in aboard)
+            cap = state.cargo_cap or (384 if self.preview else 0)
+            free = max(cap - state.cargo_used(), 0) if cap else 0
+            if self.preview and not state.cargo:
+                free = cap - total
+            self.text(p, 12 * s, top + 15 * s, f"{fmt(total)} T ABOARD", 13,
+                      orange if total else dim, bold=True)
+            if cap:
+                pickups = -(-free // per) if per else 0
+                self.text(p, w - 12 * s, top + 19 * s,
+                          "HOLD FULL" if free <= 0 else
+                          f"{pickups} PICKUP{'S' if pickups != 1 else ''} TO FILL", 8,
+                          green if free <= 0 else orange, "r", True)
+            label = aboard[0][0][:22] if aboard else "NO POWERPLAY GOODS"
+            nxt = (rank // 5 + 1) * 5
+            n_per, n_measured = state.pp_pickup(nxt)
+            self.text(p, 12 * s, top + 34 * s, label.upper(), 7, dim)
+            self.text(p, w - 12 * s, top + 34 * s,
+                      f"RANK {nxt}: {'' if n_measured else '≈'}{n_per}", 7, dim, "r")
+            self.text(p, 12 * s, top + 47 * s,
+                      f"SESSION  +{fmt(state.pp_collected)} COLLECTED · "
+                      f"{fmt(state.pp_delivered)} DELIVERED", 7, orange)
 
         def draw_mining(self, p, top) -> None:
             s, w = self.s, self.w
