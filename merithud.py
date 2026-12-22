@@ -308,6 +308,9 @@ DE = {
     "Overlay window on the desktop": "Overlay-Fenster auf dem Bildschirm",
     "Address": "Adresse",
     "Copy diagnostic info": "Diagnose kopieren",
+    "The in-game overlay in the game folder is from an older MeritHUD.":
+        "Das Im-Spiel-Overlay im Spielordner stammt von einem älteren MeritHUD.",
+    "Update in-game overlay": "Im-Spiel-Overlay aktualisieren",
     "Copies what MeritHUD sees (game folder, display mode, ReShade, HUD) to paste in a chat or bug report.":
         "Kopiert, was MeritHUD sieht (Spielordner, Anzeigemodus, ReShade, HUD), zum Einfügen in "
         "einen Chat oder Fehlerbericht.",
@@ -2174,6 +2177,14 @@ def other_graphics_mods(folder: Path) -> list[str]:
         else:
             out.append("d3d11.dll mod")
     return out
+
+
+def ingame_outdated(folder: Path) -> bool:
+    """The add-on in the game folder differs from the one in this program (older version)."""
+    try:
+        return (folder / ADDON_FILE).read_bytes() != bundled_addon(local_only=True)
+    except (OSError, RuntimeError):
+        return False  # nothing to compare with (script without a built add-on)
 
 
 def ingame_installed(folder: Path | None) -> bool:
@@ -4106,6 +4117,10 @@ def make_launcher_window(overlay_cls, reader, state):
             if not folder:
                 text, self.ingame_action = tr("Game folder not found."), "choose"
                 button = tr("Choose game folder…")
+            elif ingame_installed(folder) and ingame_outdated(folder):
+                text = tr("The in-game overlay in the game folder is from an older MeritHUD.")
+                self.ingame_action, button = "install", tr("Update in-game overlay")
+                self.btn_ingame.setObjectName("big")
             elif ingame_installed(folder):
                 text = tr("✓ In-game overlay installed: the HUD shows in every display mode.")
                 self.ingame_action, button = "remove", tr("Remove in-game overlay")

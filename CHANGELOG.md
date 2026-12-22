@@ -12,6 +12,9 @@ All notable changes to MeritHUD. Versions follow [semantic versioning](https://s
   "waiting for the HUD" in the game while MeritHUD is not running (and "the HUD stopped" when
   it goes away), and it writes what it does into `ReShade.log`.
 
+- The launcher notices an in-game overlay from an older MeritHUD and offers "Update in-game
+  overlay".
+
 ### Changed
 - Shorter button labels in the launcher's "In game" line.
 
