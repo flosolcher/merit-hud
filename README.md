@@ -186,8 +186,13 @@ at start or ED-UP's F8 menu stops working, remove the in-game overlay with the b
 the browser view instead. If another mod already uses `dxgi.dll`, the launcher says so and
 points you to the browser view.
 
-**If the panel does not show in the game:**
+**If the panel does not show in the game:** click **Copy diagnostic info** in the launcher
+and paste it to whoever helps you (or into a [bug report](../../issues/new/choose)). It shows
+in one go what is missing. Things to check yourself:
 
+- In the first minute of a game, the add-on shows a note at the top left when it cannot reach
+  the HUD ("MeritHUD: waiting for the HUD"). Then start the HUD in the launcher. If you see
+  neither the note nor ReShade's short banner at game start, ReShade is not loaded at all.
 - The HUD must be running (launcher → Start HUD), and the launcher's **In game** line must say
   "installed". Restart Elite after the setup.
 - To check that MeritHUD hands out the panel, open `http://localhost:8765/panel.png` in a

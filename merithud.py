@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-__version__ = "1.5.0"  # the release build replaces this with the git tag
+__version__ = "1.5.1"  # the release build replaces this with the git tag
 REPO = "flosolcher/merit-hud"
 PRICES = None  # Prices(), created when online lookups are on
 POLL_MS = 1000
@@ -307,6 +307,13 @@ DE = {
         "Auch für andere Geräte im Netzwerk (Handy, Tablet)",
     "Overlay window on the desktop": "Overlay-Fenster auf dem Bildschirm",
     "Address": "Adresse",
+    "Copy diagnostic info": "Diagnose kopieren",
+    "Copies what MeritHUD sees (game folder, display mode, ReShade, HUD) to paste in a chat or bug report.":
+        "Kopiert, was MeritHUD sieht (Spielordner, Anzeigemodus, ReShade, HUD), zum Einfügen in "
+        "einen Chat oder Fehlerbericht.",
+    "Copied. Paste it (Ctrl+V) into a chat or a bug report. It contains your game folder path and the end of ReShade.log, nothing else.":
+        "Kopiert. Mit Strg+V in einen Chat oder Fehlerbericht einfügen. Enthalten sind der Pfad "
+        "zum Spielordner und das Ende von ReShade.log, sonst nichts.",
     'The in-game overlay was removed from the game folder.':
         'Das Im-Spiel-Overlay wurde aus dem Spielordner entfernt.',
     'Linux/Proton: add WINEDLLOVERRIDES="dxgi=n,b" in front of %command% in Elite\'s Steam launch options, so the game loads ReShade.':
@@ -379,8 +386,8 @@ DE = {
         '✓ Elite läuft randlos: Das HUD erscheint so, wie es ist.',
     'Borderless works as it is. For exclusive fullscreen set up the in-game overlay.':
         'Randlos funktioniert so, wie es ist. Für exklusives Vollbild das Im-Spiel-Overlay einrichten.',
-    'Set up in-game overlay (for fullscreen)':
-        'Im-Spiel-Overlay einrichten (für Vollbild)',
+    'Set up for fullscreen':
+        'Für Vollbild einrichten',
     "Open browser view": "Browser-Ansicht öffnen",
     "For exclusive fullscreen, where no window can draw over the game: start the HUD, then in the game press Shift+Tab (Steam overlay), open the web browser, enter the address above and pin the window (pin icon, opacity slider). It then stays visible while you play. Or open the address on a phone or tablet: tick the network option, and allow MeritHUD in the Windows firewall when asked. Without the overlay window nothing is drawn over the desktop.":
         "Für exklusives Vollbild, in dem kein Fenster über das Spiel zeichnen kann: HUD "
@@ -2332,6 +2339,39 @@ def proton_hint() -> str:
               "Elite's Steam launch options, so the game loads ReShade.")
 
 
+def diagnostics(opt, journal: Path | None) -> str:
+    """Everything needed to find out why the HUD does not show, as text to paste in a chat."""
+    import platform
+    import struct as _struct
+    lines = [f"MeritHUD {__version__} on {platform.system()} {platform.release()} "
+             f"({'program' if getattr(sys, 'frozen', False) else 'script'})"]
+    lines += overlay_status(opt, journal)
+    lines.append(f"Elite running: {game_running()}")
+    pid = running_instance()
+    lines.append(f"HUD running: {f'yes (pid {pid})' if pid else 'no'}")
+    lines.append(f"settings: ingame={opt.ingame} web={opt.web} window={opt.window} "
+                 f"port={opt.web_port} corner={opt.corner} scale={opt.scale}")
+    try:
+        import urllib.request
+        with urllib.request.urlopen(f"http://127.0.0.1:{opt.web_port}/panel.rgba", timeout=3) as r:
+            head = r.read(44)
+        w, h = _struct.unpack("<II", head[16:24])
+        lines.append(f"feed for the add-on: OK, panel {w}x{h}")
+    except Exception as e:  # noqa: BLE001 - any failure is the answer here
+        lines.append(f"feed for the add-on: no answer ({e})")
+    folder = game_dir(opt)
+    log = folder / "ReShade.log" if folder else None
+    if log and log.is_file():
+        rows = log.read_text(errors="replace").splitlines()
+        keep = [r for r in rows if any(k in r for k in ("MeritHUD", "ERROR", "WARN", "add-on",
+                                                         "Running on", "Initializing"))]
+        lines.append(f"--- ReShade.log ({len(rows)} lines; important ones and the end)")
+        lines += keep[-30:] + ["..."] + rows[-10:]
+    else:
+        lines.append("--- no ReShade.log in the game folder (ReShade never started there)")
+    return "\n".join(lines)
+
+
 def overlay_status(opt, journal: Path | None) -> list[str]:
     """Plain-text lines about how the HUD reaches the game (for --overlay-status)."""
     folder = game_dir(opt)
@@ -3947,8 +3987,16 @@ def make_launcher_window(overlay_cls, reader, state):
             ingame_box.addWidget(self.st_ingame)
             ingame_row = QHBoxLayout()
             ingame_row.addWidget(self.btn_ingame)
+            btn_diag = QPushButton(tr("Copy diagnostic info"))
+            btn_diag.setToolTip(tr("Copies what MeritHUD sees (game folder, display mode, "
+                                   "ReShade, HUD) to paste in a chat or bug report."))
+            btn_diag.clicked.connect(self._copy_diagnostics)
             ingame_row.addStretch(1)
             ingame_box.addLayout(ingame_row)
+            diag_row = QHBoxLayout()
+            diag_row.addWidget(btn_diag)
+            diag_row.addStretch(1)
+            ingame_box.addLayout(diag_row)
             ingame_w = QWidget()
             ingame_w.setLayout(ingame_box)
             self.ingame_action = ""
@@ -4075,11 +4123,18 @@ def make_launcher_window(overlay_cls, reader, state):
                 text = (tr("✓ Elite runs borderless: the HUD shows as it is.") if mode
                         else tr("Borderless works as it is. For exclusive fullscreen set up the "
                                 "in-game overlay."))
-                self.ingame_action, button = "install", tr("Set up in-game overlay (for fullscreen)")
+                self.ingame_action, button = "install", tr("Set up for fullscreen")
             self.st_ingame.setText(text + extra)
             self.btn_ingame.setText(button)
             self.btn_ingame.style().unpolish(self.btn_ingame)
             self.btn_ingame.style().polish(self.btn_ingame)
+
+        def _copy_diagnostics(self) -> None:
+            from PySide6.QtWidgets import QApplication
+            QApplication.clipboard().setText(diagnostics(CONFIG_OPTS, reader.folder))
+            QMessageBox.information(self, "MeritHUD", tr(
+                "Copied. Paste it (Ctrl+V) into a chat or a bug report. It contains your game "
+                "folder path and the end of ReShade.log, nothing else."))
 
         def _ingame_clicked(self) -> None:
             if self.ingame_action == "choose":
@@ -4274,6 +4329,8 @@ def main() -> None:
                     help="remove the in-game overlay from the game folder")
     ap.add_argument("--overlay-status", action="store_true",
                     help="print the display mode, game folder and in-game overlay state")
+    ap.add_argument("--diagnose", action="store_true",
+                    help="print everything needed to find out why the HUD does not show")
     ap.add_argument("--check-updates", action=bo,
                     help="look for a newer release on GitHub in the launcher (saved)")
     ap.add_argument("--language", choices=["auto", "en", "de"],
@@ -4350,6 +4407,9 @@ def main() -> None:
         sys.exit(0 if ok else 1)
     if args.overlay_status:
         print("\n".join(overlay_status(args, folder if folder.is_dir() else None)))
+        return
+    if args.diagnose:
+        print(diagnostics(args, folder if folder.is_dir() else None))
         return
     state = State()
     reader = JournalReader(folder, state)

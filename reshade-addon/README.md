@@ -21,7 +21,11 @@ The add-on (`merithud_addon.cpp`):
    `ImGui::GetForegroundDrawList()->AddImage`. That event runs even with ReShade's menu closed.
 
 The add-on draws nothing if no picture arrived for 5 s (MeritHUD stopped) or if the panel is
-hidden (Ctrl+Shift+H).
+hidden (Ctrl+Shift+H). While no picture arrives it shows a short note instead, during the
+first minute of the game and for 15 s after the HUD went away, drawn as an input-transparent
+ImGui window. Text drawn straight onto a draw list outside a window crashes in ReShade's
+Dear ImGui. It logs to `ReShade.log` (lines tagged `[MeritHUD]`): loaded with the port,
+receiving the panel, no answer or connection lost, texture errors.
 
 ### `/panel.rgba`
 

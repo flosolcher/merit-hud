@@ -2,6 +2,19 @@
 
 All notable changes to MeritHUD. Versions follow [semantic versioning](https://semver.org/).
 
+## [1.5.1] – 2026-12-22
+
+### Added
+- "Copy diagnostic info" button in the launcher (and `--diagnose`): game folder, display
+  mode, ReShade state, whether the HUD runs and hands out the panel, and the important lines
+  of `ReShade.log`, ready to paste in a chat or bug report.
+- The in-game add-on now tells what is missing: for the first minute of a game it shows
+  "waiting for the HUD" in the game while MeritHUD is not running (and "the HUD stopped" when
+  it goes away), and it writes what it does into `ReShade.log`.
+
+### Changed
+- Shorter button labels in the launcher's "In game" line.
+
 ## [1.5.0] – 2026-12-22
 
 ### Added

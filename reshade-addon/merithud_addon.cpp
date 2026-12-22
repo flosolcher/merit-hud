@@ -62,6 +62,16 @@ std::mutex g_mutex;
 Frame g_frame;               // latest picture from MeritHUD (guarded by g_mutex)
 uint64_t g_frame_serial = 0; // bumped for every new picture (guarded by g_mutex)
 std::chrono::steady_clock::time_point g_last_ok;
+std::atomic<int> g_port{DEFAULT_PORT}; // for the in-game note
+
+void log_info(const std::string &text)
+{
+    reshade::log::message(reshade::log::level::info, text.c_str());
+}
+void log_warn(const std::string &text)
+{
+    reshade::log::message(reshade::log::level::warning, text.c_str());
+}
 std::atomic<bool> g_running{false};
 std::thread g_worker;
 
@@ -172,22 +182,42 @@ void worker()
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
     int port = read_port();
+    g_port = port;
+    log_info("add-on loaded, asking MeritHUD for the panel on 127.0.0.1:" + std::to_string(port));
     auto port_checked = std::chrono::steady_clock::now();
+    bool connected = false;
+    int failures = 0;
     while (g_running)
     {
         const auto now = std::chrono::steady_clock::now();
         if (now - port_checked > std::chrono::seconds(10))
         {
-            port = read_port(); // follows a port changed in the settings
+            const int p = read_port(); // follows a port changed in the settings
+            if (p != port)
+                log_info("port changed to " + std::to_string(p));
+            port = p;
+            g_port = port;
             port_checked = now;
         }
         Frame f;
         if (parse(http_get(port, "/panel.rgba"), f))
         {
+            if (!connected)
+                log_info("receiving the panel from MeritHUD (" + std::to_string(f.draw_w) + "x" +
+                         std::to_string(f.draw_h) + ")");
+            connected = true;
+            failures = 0;
             std::lock_guard<std::mutex> lock(g_mutex);
             g_frame = std::move(f);
             ++g_frame_serial;
             g_last_ok = now;
+        }
+        else if (++failures == 5) // five seconds without a picture
+        {
+            log_warn(connected ? "lost the connection to MeritHUD (HUD stopped?)"
+                               : "no answer from MeritHUD on port " + std::to_string(port) +
+                                     " - is the HUD running, with the in-game overlay on?");
+            connected = false;
         }
         for (int i = 0; i < 10 && g_running; ++i) // one picture a second, quick to stop
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -248,18 +278,61 @@ void upload(const Frame &f)
                              resource_usage::shader_resource | resource_usage::copy_dest);
     if (!g_gpu.dev->create_resource(desc, &data, resource_usage::shader_resource, &g_gpu.tex))
     {
+        log_warn("could not create the panel texture");
         g_gpu.tex = {};
         return;
     }
     if (!g_gpu.dev->create_resource_view(g_gpu.tex, resource_usage::shader_resource,
                                          resource_view_desc(format::r8g8b8a8_unorm), &g_gpu.srv))
     {
+        log_warn("could not create the panel texture view");
         g_gpu.dev->destroy_resource(g_gpu.tex);
         g_gpu.tex = {};
         return;
     }
     g_gpu.w = f.img_w;
     g_gpu.h = f.img_h;
+}
+
+// A short note in the game while no picture arrives: for the first minute of the game, and
+// for 15 s after the HUD went away. Tells the player which part is missing.
+std::chrono::steady_clock::time_point g_first_frame, g_lost_at;
+bool g_showing = false; // the panel was drawn on the previous frame
+
+bool g_frame_serial_seen()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_frame_serial != 0;
+}
+
+void draw_note(bool had_picture)
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (g_first_frame.time_since_epoch().count() == 0)
+        g_first_frame = now;
+    if (g_showing) // the picture just went stale
+    {
+        g_lost_at = now;
+        g_showing = false;
+    }
+    const bool early = now - g_first_frame < std::chrono::seconds(60);
+    const bool just_lost = had_picture && now - g_lost_at < std::chrono::seconds(15);
+    if (!early && !just_lost)
+        return;
+    const std::string text = had_picture
+        ? "MeritHUD: the HUD stopped - start it again in the MeritHUD launcher"
+        : "MeritHUD: waiting for the HUD - start it in the MeritHUD launcher (port " +
+              std::to_string(g_port.load()) + ")";
+    // a real (input-transparent) window: drawing text straight onto a draw list outside
+    // a window crashes in ReShade's Dear ImGui
+    ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always, ImVec2(0.0f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.8f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    if (ImGui::Begin("MeritHUD status", nullptr, flags))
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.0f, 1.0f), "%s", text.c_str());
+    ImGui::End();
 }
 
 void on_overlay(effect_runtime *runtime)
@@ -297,7 +370,13 @@ void on_overlay(effect_runtime *runtime)
     }
     if (fresh)
         upload(f);
-    if (stale || !f.visible || g_gpu.srv.handle == 0) // MeritHUD stopped or hidden
+    if (stale)
+    {
+        draw_note(g_frame_serial_seen());
+        return;
+    }
+    g_showing = true;
+    if (!f.visible || g_gpu.srv.handle == 0) // hidden with the hotkey
         return;
 
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
