@@ -161,18 +161,40 @@ overlays only work there because they draw inside the game). MeritHUD offers two
 the settings under **Browser view**. Pick one, or use both:
 
 **1. In-game overlay (ReShade add-on).** The panel is drawn inside the game, exactly like the
-desktop overlay, in the same corner, and Ctrl+Shift+H hides it.
+desktop overlay, in the same corner, and Ctrl+Shift+H hides it. Set up once:
 
-1. Install [ReShade](https://reshade.me) **with full add-on support** (the "with add-on
-   support" download) for `EliteDangerous64.exe` (in
-   `…\Elite Dangerous\Products\elite-dangerous-odyssey-64`), API **DirectX 10/11/12**. You
-   can skip all effect packages; ReShade is only the host for the add-on.
-2. Put `merithud.addon64` from the release next to `EliteDangerous64.exe`.
-3. In MeritHUD's settings, tick **In-game overlay** (or start with `--ingame`), and untick
-   **Overlay window on the desktop** if you also play in borderless sometimes (otherwise you
-   see the panel twice there). Save and start the HUD.
-4. Start Elite. ReShade's banner shows briefly; the Add-ons tab in its menu (Home key) lists
-   MeritHUD.
+1. **Find the game folder** with `EliteDangerous64.exe`:
+   - **Steam:** right-click Elite Dangerous in the library → Manage → Browse local files, then
+     open `Products\elite-dangerous-odyssey-64`.
+   - **Epic:** usually `C:\Program Files\Epic Games\EliteDangerous\Products\elite-dangerous-odyssey-64`.
+   - **Frontier store:** the install folder chosen in the launcher, then the same `Products\…`
+     folder.
+
+   `elite-dangerous-odyssey-64` is the live game (Odyssey and Horizons). If you play
+   **Legacy**, use `elite-dangerous-64` instead.
+2. **Install ReShade:** on [reshade.me](https://reshade.me) download the version
+   **"with full add-on support"** (the plain version cannot load add-ons). Run it:
+   - choose the game: "Browse…" → `EliteDangerous64.exe` from step 1,
+   - rendering API: **DirectX 10/11/12**,
+   - effect packages: click **Uncheck all** / skip, and skip the add-on list too. MeritHUD
+     needs no effects; ReShade is only the host for the add-on.
+3. **Copy `merithud.addon64`** from the release into the same folder, next to
+   `EliteDangerous64.exe`.
+4. **In MeritHUD:** open the settings (launcher → Settings), tab **Browser view**, tick
+   **In-game overlay** and click Save. If you sometimes play in borderless too, also untick
+   **Overlay window on the desktop**, otherwise you see the panel twice there.
+
+Then just play: start the HUD (launcher → Start HUD) and Elite, in any order. The panel appears
+within a second or two. On the first start ReShade shows a short banner at the top; its menu
+opens with **Home** (German keyboards: **Pos1**), and its Add-ons tab lists MeritHUD.
+
+Corner, distance from the edges, size and opacity come from **Position & look** in the
+settings. In exclusive fullscreen the game may run at another resolution than the desktop; if
+the panel looks too small or too big there, change **Size** and save (a running HUD picks it up
+at once).
+
+**To remove it:** delete `merithud.addon64` from the game folder. To remove ReShade too, run
+its setup again, pick the game and choose **Uninstall**.
 
 MeritHUD renders the panel and hands it to the add-on over `127.0.0.1` once a second; nothing
 leaves the PC. Elite has no anti-cheat that objects to ReShade, which many commanders use for
@@ -182,7 +204,7 @@ borderless is the easier way.
 **If the panel does not show in the game:**
 
 - ReShade must be the **add-on** edition: its banner says "with full add-on support", and the
-  Add-ons tab (Home key) lists MeritHUD. If MeritHUD is missing there, `merithud.addon64` is
+  Add-ons tab (Home / Pos1 key) lists MeritHUD. If MeritHUD is missing there, `merithud.addon64` is
   not next to `EliteDangerous64.exe`, or a ReShade version from before 6.0 is installed.
 - MeritHUD must be running with **In-game overlay** ticked and saved. To check, open
   `http://localhost:8765/panel.png` in a browser while it runs: it should show the panel. The
@@ -192,7 +214,9 @@ borderless is the easier way.
 - `ReShade.log` next to the game lists errors. The add-on is built for ReShade 6.9; if a much
   newer ReShade refuses it, please open an issue.
 
-**2. Browser view.** MeritHUD serves the panel as a web page (`--web`, port 8765):
+**2. Browser view.** MeritHUD serves the panel as a web page. Turn it on in the settings: tab
+**Browser view** → tick **Show the HUD as a web page** → Save (or `--web`). The tab shows the
+address, normally `http://localhost:8765`. The HUD must be running.
 
 - **Steam overlay:** in the game press **Shift+Tab**, open the web browser, go to
   `http://localhost:8765`, then **pin** the window (pin icon) and set its opacity. Pinned
