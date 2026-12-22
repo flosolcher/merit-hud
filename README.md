@@ -193,6 +193,12 @@ settings. In exclusive fullscreen the game may run at another resolution than th
 the panel looks too small or too big there, change **Size** and save (a running HUD picks it up
 at once).
 
+**Other mods:** ReShade installs itself as `dxgi.dll`, so it can sit next to mods that use
+`d3d11.dll`. **ED-UP** (ED Unofficial Patch, upscaling) says in its own docs that it runs
+alongside ReShade with no setting needed; if the game then hangs at start or ED-UP's F8 menu
+stops working, rename ReShade's `dxgi.dll` to test without it. **EDHM** also works with
+ReShade (and with ED-UP, which chains to it through its `real_dll` setting).
+
 **To remove it:** delete `merithud.addon64` from the game folder. To remove ReShade too, run
 its setup again, pick the game and choose **Uninstall**.
 
