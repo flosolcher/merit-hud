@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-__version__ = "1.6.0"  # the release build replaces this with the git tag
+__version__ = "1.6.1"  # the release build replaces this with the git tag
 REPO = "flosolcher/merit-hud"
 PRICES = None  # Prices(), created when online lookups are on
 POLL_MS = 1000
@@ -314,6 +314,15 @@ DE = {
         "Powerplay-Waren: Einheiten pro Abholung bei deinem Rang, an Bord, Abholungen bis "
         "der Frachtraum voll ist",
     "Copy diagnostic info": "Diagnose kopieren",
+    "● running, but an older version ({v}): restart it to get the new features and settings":
+        "● läuft, aber eine ältere Version ({v}): neu starten, um die neuen Funktionen und "
+        "Einstellungen zu bekommen",
+    "before 1.6.1": "vor 1.6.1",
+    "↻  Restart HUD": "↻  HUD neu starten",
+    "Saved to {path}": "Gespeichert in {path}",
+    "The running HUD is an older version and does not know all settings: restart it (launcher → Restart HUD).":
+        "Das laufende HUD ist eine ältere Version und kennt nicht alle Einstellungen: neu "
+        "starten (Starter → HUD neu starten).",
     "The in-game overlay in the game folder is from an older MeritHUD.":
         "Das Im-Spiel-Overlay im Spielordner stammt von einem älteren MeritHUD.",
     "Update in-game overlay": "Im-Spiel-Overlay aktualisieren",
@@ -1420,17 +1429,35 @@ def _pid_alive(pid: int) -> bool:
 def running_instance() -> int | None:
     """PID of an overlay that is already running, if any."""
     try:
-        pid = int((data_dir() / "overlay.pid").read_text().strip())
-    except (OSError, ValueError):
+        pid = int((data_dir() / "overlay.pid").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
         return None
     return pid if pid != os.getpid() and _pid_alive(pid) else None
+
+
+def running_version() -> str:
+    """Version of the running overlay ('' when it is from before 1.6.1, which did not say)."""
+    try:
+        parts = (data_dir() / "overlay.pid").read_text().split()
+    except OSError:
+        return ""
+    return parts[1] if len(parts) > 1 else ""
+
+
+def hud_outdated() -> bool:
+    """The running overlay is an older version than this program: it lacks newer features
+    and settings until it is restarted."""
+    if not running_instance():
+        return False
+    v = running_version()
+    return not v or version_tuple(v) < version_tuple(__version__)
 
 
 def claim_instance() -> None:
     import atexit
     f = data_dir() / "overlay.pid"
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(str(os.getpid()))
+    f.write_text(f"{os.getpid()}\n{__version__}\n")  # the launcher spots an outdated HUD
     atexit.register(lambda: f.unlink(missing_ok=True))
 
 
@@ -3858,7 +3885,11 @@ def make_config_window(overlay_cls, state):
             cfg.pop("margin_right", None)
             cfg.pop("margin_top", None)
             save_config(cfg)
-            QMessageBox.information(self, "MeritHUD", f"Saved to {config_path()}")
+            msg = tr("Saved to {path}").format(path=config_path())
+            if hud_outdated():
+                msg += "\n\n" + tr("The running HUD is an older version and does not know all "
+                                    "settings: restart it (launcher → Restart HUD).")
+            QMessageBox.information(self, "MeritHUD", msg)
             self.close()
 
         def closeEvent(self, e) -> None:
@@ -4090,6 +4121,7 @@ def make_launcher_window(overlay_cls, reader, state):
 
             self.st_game, self.st_hud, self.st_journal = QLabel(), QLabel(), QLabel()
             self.st_journal.setWordWrap(True)
+            self.st_hud.setWordWrap(True)
             grid = QGridLayout()
             self.st_cmdr = QLabel(f"CMDR {state.commander}" if state.commander else "–")
             self.mode_box = QComboBox()
@@ -4111,25 +4143,28 @@ def make_launcher_window(overlay_cls, reader, state):
             btn_diag.setToolTip(tr("Copies what MeritHUD sees (game folder, display mode, "
                                    "ReShade, HUD) to paste in a chat or bug report."))
             btn_diag.clicked.connect(self._copy_diagnostics)
+            for b in (self.btn_ingame, btn_diag):  # wrapped labels must not squeeze them
+                b.setMinimumHeight(b.sizeHint().height() + 6)
             ingame_row.addStretch(1)
             ingame_box.addLayout(ingame_row)
             diag_row = QHBoxLayout()
             diag_row.addWidget(btn_diag)
             diag_row.addStretch(1)
             ingame_box.addLayout(diag_row)
-            ingame_w = QWidget()
-            ingame_w.setLayout(ingame_box)
             self.ingame_action = ""
             self.ingame_job = None
             for row, (name, lab) in enumerate(((tr("Commander"), self.st_cmdr),
                                                ("Elite", self.st_game), ("HUD", self.st_hud),
-                                               (tr("In game"), ingame_w),
+                                               (tr("In game"), ingame_box),
                                                (tr("Journal"), self.st_journal),
                                                (tr("Mode"), self.mode_box))):
                 key = QLabel(name)
                 key.setObjectName("key")
                 grid.addWidget(key, row, 0, Qt.AlignTop)
-                grid.addWidget(lab, row, 1)
+                if isinstance(lab, QVBoxLayout):
+                    grid.addLayout(lab, row, 1)
+                else:
+                    grid.addWidget(lab, row, 1)
             grid.setColumnStretch(1, 1)
 
             self.btn_hud = QPushButton()
@@ -4185,6 +4220,18 @@ def make_launcher_window(overlay_cls, reader, state):
                 import threading
                 threading.Thread(target=self._check_release, daemon=True).start()
 
+        def _fit_height(self) -> None:
+            """Grow the window when wrapped status texts need more room (Qt does not count
+            word-wrapped labels in a window's minimum size)."""
+            lay = self.layout()
+            need = lay.totalHeightForWidth(self.width()) if lay.hasHeightForWidth() else 0
+            if need > self.height():
+                self.resize(self.width(), need)
+
+        def resizeEvent(self, e) -> None:
+            super().resizeEvent(e)
+            QTimer.singleShot(0, self._fit_height)
+
         def _check_release(self) -> None:
             self._release = latest_release() or ("", "")  # read by _update in the GUI thread
 
@@ -4194,8 +4241,16 @@ def make_launcher_window(overlay_cls, reader, state):
                                  tr("○ not running – the HUD appears when the game starts"))
             self.st_game.setProperty("ok", game)
             pid = running_instance()
-            self.st_hud.setText(tr("● running") if pid else tr("○ stopped"))
-            self.btn_hud.setText(tr("■  Stop HUD") if pid else tr("▶  Start HUD"))
+            old = hud_outdated()
+            if old:
+                self.st_hud.setText(tr("● running, but an older version ({v}): restart it to get "
+                                       "the new features and settings").format(
+                    v=running_version() or tr("before 1.6.1")))
+            else:
+                self.st_hud.setText(tr("● running") if pid else tr("○ stopped"))
+            self.btn_hud.setText(tr("↻  Restart HUD") if old else
+                                 tr("■  Stop HUD") if pid else tr("▶  Start HUD"))
+            QTimer.singleShot(0, self._fit_height)
             folder = reader.folder
             n = len(glob.glob(str(folder / "Journal.*.log")))
             self.st_journal.setText(f"{folder}\n" + tr("{n} journal files").format(n=n) if n else
@@ -4249,6 +4304,7 @@ def make_launcher_window(overlay_cls, reader, state):
                                 "in-game overlay."))
                 self.ingame_action, button = "install", tr("Set up for fullscreen")
             self.st_ingame.setText(text + extra)
+            QTimer.singleShot(0, self._fit_height)
             self.btn_ingame.setText(button)
             self.btn_ingame.style().unpolish(self.btn_ingame)
             self.btn_ingame.style().polish(self.btn_ingame)
@@ -4322,6 +4378,22 @@ def make_launcher_window(overlay_cls, reader, state):
             timer.start(200)
 
         def _toggle_hud(self) -> None:
+            if hud_outdated():  # restart: stop the old one, start this version when it is gone
+                stop_hud_process()
+                self.btn_hud.setEnabled(False)
+                deadline = time.time() + 10
+                timer = QTimer(self)
+
+                def again() -> None:
+                    if running_instance() and time.time() < deadline:
+                        return
+                    timer.stop()
+                    start_hud_process()
+                    self.btn_hud.setEnabled(True)
+                    QTimer.singleShot(1200, self._update)
+                timer.timeout.connect(again)
+                timer.start(300)
+                return
             if running_instance():
                 stop_hud_process()
             else:

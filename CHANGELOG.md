@@ -2,6 +2,18 @@
 
 All notable changes to MeritHUD. Versions follow [semantic versioning](https://semver.org/).
 
+## [1.6.1] – 2026-12-22
+
+### Added
+- The launcher notices a running HUD from an older version (for example after an update),
+  says so, and its big button becomes "Restart HUD". The settings window warns on saving when
+  the running HUD is too old to know all settings. Before, new features and settings (such as
+  the browser view) only appeared after restarting the HUD by hand, without any hint.
+
+### Fixed
+- The launcher grows its window when wrapped status texts need more room, so its buttons no
+  longer overlap.
+
 ## [1.6.0] – 2026-12-22
 
 ### Added

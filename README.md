@@ -142,8 +142,11 @@ python3 merithud.py --config     # or: the launcher's "Settings" button
   window on the desktop, and the in-game overlay; see [Exclusive fullscreen](#exclusive-fullscreen).
 - **Journal:** shows the detected journal folder, or pick another one.
 
-Saved changes reach a running overlay within a second; only a new hotkey or journal folder
-needs a restart of the overlay.
+Saved changes reach a running overlay within a second, including turning the browser view
+or the in-game overlay on or off. Only a new hotkey or journal folder needs a restart of the
+overlay. **After updating MeritHUD**, a HUD that is still running is the old version and lacks
+the new features and settings: the launcher then says so and its big button becomes
+**Restart HUD**.
 
 ### Show, hide, stop
 
