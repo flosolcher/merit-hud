@@ -1,0 +1,56 @@
+name: Bug report
+description: Something does not work or shows wrong values
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting! Please fill in what you can.
+  - type: input
+    id: version
+    attributes:
+      label: MeritHUD version
+      description: Shown at the bottom of the launcher, or `merithud --version`.
+      placeholder: "1.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux (Steam / Proton)
+        - Linux (Lutris, Heroic, Bottles or other Wine)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Linux desktop and session
+      description: Only on Linux, e.g. "KDE Plasma 6, Wayland" or "GNOME 49, X11".
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Screenshots help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      placeholder: |
+        1. Start the HUD from the launcher
+        2. Jump to a system controlled by …
+        3. The system section shows …
+  - type: textarea
+    id: journal
+    attributes:
+      label: Journal lines (optional)
+      description: >
+        The lines of the journal (Journal.*.log) around the problem, if values are wrong.
+        Remove anything you do not want to share. Running MeritHUD from a terminal with
+        `--once` prints what it reads.
+      render: json

@@ -19,6 +19,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Stamp the version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: sed -i "s/^__version__ = .*/__version__ = \"${GITHUB_REF_NAME#v}\"/" merithud.py
       - name: Install build tools
         run: python -m pip install pyinstaller PySide6
       - name: Draw the icon
@@ -47,6 +51,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Stamp the version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: sed -i "s/^__version__ = .*/__version__ = \"${GITHUB_REF_NAME#v}\"/" merithud.py
       - name: Draw the icon
         env:
           QT_QPA_PLATFORM: offscreen
@@ -63,6 +71,7 @@ jobs:
         run: |
           ./dist/merithud-linux --write-icon smoke.png
           test -s smoke.png
+          ./dist/merithud-linux --version
       - uses: actions/upload-artifact@v7
         with:
           name: merithud-linux
@@ -83,6 +92,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           chmod +x dist/merithud-linux
+          # notes: the download hints plus this version's section of CHANGELOG.md
+          {
+            echo "Download **merithud-windows.exe** (Windows 10/11) or **merithud-linux** (Debian 12+, Ubuntu 24.04+, Arch/Manjaro; run \`chmod +x merithud-linux\` first). Double-click it: the launcher starts the HUD, opens the settings and adds a menu entry. Set Elite to **borderless** mode."
+            echo
+            echo "Windows may warn about an unknown publisher (the program is not code-signed): **More info → Run anyway**."
+            echo
+            awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md
+          } > notes.md
           gh release create "${GITHUB_REF_NAME}" dist/merithud-windows.exe dist/merithud-linux \
-            --title "MeritHUD ${GITHUB_REF_NAME}" --generate-notes \
-            --notes "Download **merithud-windows.exe** (Windows 10/11) or **merithud-linux** (Debian 12+, Ubuntu 24.04+, Arch/Manjaro; run \`chmod +x merithud-linux\` first). Double-click it: the launcher starts the HUD, opens the settings and adds a menu entry. The game must run in borderless windowed mode."
+            --title "MeritHUD ${GITHUB_REF_NAME}" --notes-file notes.md

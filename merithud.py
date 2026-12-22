@@ -21,6 +21,8 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+__version__ = "1.2.0"  # the release build replaces this with the git tag
+REPO = "flosolcher/merit-hud"
 POLL_MS = 1000
 RATE_WINDOW_S = 3600
 HISTORY_H = 8  # hours shown in the merits-per-hour graph
@@ -79,7 +81,7 @@ MAT_GRADE = {
 }
 
 EVENTS = {
-    "PowerplayMerits", "Powerplay", "PowerplayJoin", "PowerplayDefect", "PowerplayLeave",
+    "Commander", "PowerplayMerits", "Powerplay", "PowerplayJoin", "PowerplayDefect", "PowerplayLeave",
     "LoadGame", "Shutdown", "FSDJump", "Location", "CarrierJump", "SupercruiseEntry",
     "Bounty", "FactionKillBond", "RedeemVoucher", "Died", "ShipTargeted",
     "LaunchFighter", "DockFighter", "FighterDestroyed", "FighterRebuilt", "CrewLaunchFighter",
@@ -105,8 +107,140 @@ GAME_EXE = "EliteDangerous64.exe"
 DEFAULTS = {"sections": list(SECTIONS), "bg_alpha": 0.45, "alpha": 1.0, "scale": 1.0,
             "corner": "top-right", "margin_x": 20, "margin_y": 20, "screen": None,
             "hotkey": "ctrl+shift+h", "auto_hide": True, "sound": True, "volume": 0.6,
-            "bounty_limit": 50.0, "goal": "", "wait": True, "tick_hour": 7, "journal_dir": ""}
+            "bounty_limit": 50.0, "goal": "", "wait": True, "tick_hour": 7, "journal_dir": "",
+            "goals": {}, "check_updates": True, "tray": True, "language": "auto"}
+# Values kept separately for each commander (several accounts on one PC).
+CMDR_FIELDS = ["power", "merits", "session_start", "gains", "bounties", "hull", "crew",
+               "crew_rank", "has_fighter_bay", "mats", "mat_names", "fuel_cap", "system"]
 CORNERS = ["top-right", "top-left", "bottom-right", "bottom-left"]
+
+# German texts of the windows (launcher, settings, statistics, tray). The HUD panel itself
+# stays in English, like the in-game abbreviations.
+DE = {
+    "MeritHUD – Settings": "MeritHUD – Einstellungen",
+    "Sections": "Bereiche",
+    "Position && look": "Position && Aussehen",
+    "Behaviour": "Verhalten",
+    "Journal": "Journal",
+    "Save": "Speichern",
+    "Cancel": "Abbrechen",
+    "Defaults": "Standardwerte",
+    "The preview on your screen shows every chosen section with live data. Drag it with the "
+    "mouse to place it. Saved changes reach a running overlay within a second.":
+        "Die Vorschau auf dem Bildschirm zeigt alle gewählten Bereiche mit echten Daten. Zum "
+        "Platzieren mit der Maus ziehen. Gespeicherte Änderungen erreichen ein laufendes HUD "
+        "innerhalb einer Sekunde.",
+    "▲ Up": "▲ Hoch",
+    "▼ Down": "▼ Runter",
+    "Tick the sections to show; drag them (or use the buttons) to change the order.":
+        "Anzuzeigende Bereiche anhaken; zum Umsortieren ziehen (oder die Knöpfe nutzen).",
+    "Primary screen": "Hauptbildschirm",
+    "Corner": "Ecke",
+    "Top right": "Oben rechts",
+    "Top left": "Oben links",
+    "Bottom right": "Unten rechts",
+    "Bottom left": "Unten links",
+    "Screen": "Bildschirm",
+    "Distance from the side": "Abstand zur Seite",
+    "Distance from top/bottom": "Abstand oben/unten",
+    "Size": "Größe",
+    "Background opacity": "Deckkraft Hintergrund",
+    "Overall opacity": "Deckkraft gesamt",
+    "e.g. ctrl+shift+h, F9, pause (empty = off)": "z. B. ctrl+shift+h, F9, pause (leer = aus)",
+    "Stay hidden until Elite is running": "Versteckt bleiben, bis Elite läuft",
+    "Show combat / materials / fighter only when they matter":
+        "Kampf / Materialien / Jäger nur zeigen, wenn relevant",
+    "Sound alerts": "Warntöne",
+    "Test": "Test",
+    "No goal": "Kein Ziel",
+    "Total merits": "Merits gesamt",
+    "Merits this week": "Merits diese Woche",
+    ":00 UTC (Thursday)": ":00 UTC (Donnerstag)",
+    "System language": "Systemsprache",
+    "Tray icon while the HUD runs": "Symbol im Infobereich, solange das HUD läuft",
+    "Check GitHub for new versions (in the launcher)":
+        "Auf GitHub nach neuen Versionen suchen (im Starter)",
+    "Show/hide key": "Taste ein/aus",
+    "A new key applies when the overlay is started again.":
+        "Eine neue Taste gilt nach dem nächsten Start des HUD.",
+    "Volume": "Lautstärke",
+    "Bounty warning above": "Kopfgeld-Warnung ab",
+    "Merit goal": "Merit-Ziel",
+    "Weekly tick": "Wochen-Tick",
+    "Language": "Sprache",
+    "Language, tray icon: apply when MeritHUD is started again.":
+        "Sprache und Infobereich-Symbol gelten nach dem nächsten Start.",
+    "empty = detect automatically": "leer = automatisch erkennen",
+    "Browse…": "Durchsuchen…",
+    "Detect": "Erkennen",
+    "Journal folder": "Journal-Ordner",
+    "Folder with the Journal.*.log files:": "Ordner mit den Journal.*.log-Dateien:",
+    "A changed folder applies when the overlay is started again.":
+        "Ein geänderter Ordner gilt nach dem nächsten Start des HUD.",
+    "Powerplay rank and progress bar to the next rank":
+        "Powerplay-Rang und Fortschrittsbalken zum nächsten Rang",
+    "merits since the weekly tick, countdown, merits-per-hour graph":
+        "Merits seit dem Wochen-Tick, Countdown, Merits pro Stunde",
+    "Powerplay status of the current system": "Powerplay-Status des aktuellen Systems",
+    "unpaid bounties, kills, shields, hull, pips, warnings":
+        "offene Kopfgelder, Abschüsse, Schilde, Hülle, Pips, Warnungen",
+    "locked target: ship, pilot rank, wanted status, bounty, shield/hull":
+        "aufgeschaltetes Ziel: Schiff, Pilotenrang, Gesucht-Status, Kopfgeld, Schild/Hülle",
+    "ship-launched fighter and its crew": "Jäger und seine Crew",
+    "materials collected this session, storage-full warnings":
+        "gesammelte Materialien dieser Sitzung, Warnung bei vollem Lager",
+    "plotted route: jumps left, destination, fuel": "geplante Route: Sprünge, Ziel, Treibstoff",
+    "Show / hide HUD": "HUD ein-/ausblenden",
+    "Settings…": "Einstellungen…",
+    "Statistics…": "Statistik…",
+    "Quit HUD": "HUD beenden",
+    "Rank": "Rang",
+    "to go": "fehlen",
+    "unpaid": "offen",
+    "MeritHUD – Statistics": "MeritHUD – Statistik",
+    "Last {n} days": "Letzte {n} Tage",
+    "Merits": "Merits",
+    "Kills": "Abschüsse",
+    "Credits": "Credits",
+    "Hours played": "Spielstunden",
+    "Session": "Sitzung",
+    "Duration": "Dauer",
+    "Merits / h": "Merits / h",
+    "Recent sessions": "Letzte Sitzungen",
+    "No journal data found.": "Keine Journal-Daten gefunden.",
+    "Merits this Powerplay week": "Merits diese Powerplay-Woche",
+    "Merits last week": "Merits letzte Woche",
+    "Merits per hour played": "Merits pro Spielstunde",
+    "Kills in this period": "Abschüsse im Zeitraum",
+    "Credits earned": "Verdiente Credits",
+    "Best day": "Bester Tag",
+    "MeritHUD": "MeritHUD",
+    "Powerplay and combat HUD overlay for Elite Dangerous":
+        "Powerplay- und Kampf-HUD für Elite Dangerous",
+    "Commander": "Commander",
+    "⚙  Settings": "⚙  Einstellungen",
+    "Add to Start menu": "Zum Startmenü hinzufügen",
+    "Add to app menu": "Zum Anwendungsmenü hinzufügen",
+    "📊  Statistics": "📊  Statistik",
+    "Start the HUD when I log in (it waits for Elite)":
+        "HUD bei der Anmeldung starten (es wartet auf Elite)",
+    "Close": "Schließen",
+    "Show/hide in game: {key}": "Ein/aus im Spiel: {key}",
+    "off": "aus",
+    "● running": "● läuft",
+    "○ not running – the HUD appears when the game starts":
+        "○ läuft nicht – das HUD erscheint, sobald das Spiel startet",
+    "○ stopped": "○ gestoppt",
+    "■  Stop HUD": "■  HUD stoppen",
+    "▶  Start HUD": "▶  HUD starten",
+    "{n} journal files": "{n} Journal-Dateien",
+    "⚠ not found – choose it in Settings → Journal":
+        "⚠ nicht gefunden – in Einstellungen → Journal wählen",
+    "⬆ Version {v} is available.": "⬆ Version {v} ist verfügbar.",
+    "Download": "Herunterladen",
+    "MeritHUD is now in your Start menu.": "MeritHUD ist jetzt im Startmenü.",
+    "MeritHUD is now in your app menu.": "MeritHUD ist jetzt im Anwendungsmenü.",
+}
 SESSION_LOG_HEADER = "start,end,minutes,merits,kills,credits,materials\n"
 
 
@@ -225,6 +359,9 @@ def last_tick(now: float | None = None) -> float:
 
 class State:
     def __init__(self) -> None:
+        self.commander: str | None = None
+        self.goal_spec = ""  # merit goal of the current commander (text summary)
+        self._saved: dict[str, dict] = {}  # other commanders' values
         # Powerplay
         self.power: str | None = None
         self.merits: int | None = None
@@ -293,7 +430,24 @@ class State:
     def _on_PowerplayLeave(self, ev, live):
         self.power, self.merits = None, None
 
+    def _switch_commander(self, name: str | None) -> None:
+        if not name or name == self.commander:
+            return
+        if self.commander is not None:
+            self._saved[self.commander] = {f: getattr(self, f) for f in CMDR_FIELDS}
+            vals = self._saved.pop(name, None)
+            if vals is None:
+                fresh = State()
+                vals = {f: getattr(fresh, f) for f in CMDR_FIELDS}
+            for f, v in vals.items():
+                setattr(self, f, v)
+        self.commander = name
+
+    def _on_Commander(self, ev, live):
+        self._switch_commander(ev.get("Name"))
+
     def _on_LoadGame(self, ev, live):
+        self._switch_commander(ev.get("Commander"))
         # A new game session: session counters start again.
         self.session_start, self.session_kills = None, 0
         self.session_mats, self.fighter_lost = 0, 0
@@ -695,12 +849,19 @@ def text_summary(state: State, reader: JournalReader) -> list[str]:
     out.append(f"materials: {state.session_mats} collected this session, {len(full)} full: "
                + ", ".join(state.mat_label(k) for k in full[:8]))
     goal = parse_goal(getattr(state, "goal_spec", ""), state)
+    out.insert(0, f"commander: {state.commander or '?'}")
     if goal:
         out.append(f"{goal[0].lower()} {fmt(goal[1])}: {fmt(max(goal[1] - goal[2], 0))} left")
     out.append("this session (csv): " + session_line(state).strip())
     left = reader.route_left()
     out.append(f"route: {len(left)} jumps left" + (f" to {left[-1].get('StarSystem')}" if left else ""))
     return out
+
+
+def goal_for(opt, state: State) -> str:
+    """The merit goal of the current commander, else the general one."""
+    goals = getattr(opt, "goals", None) or {}
+    return goals.get(state.commander or "", getattr(opt, "goal", "")) or ""
 
 
 def parse_goal(spec: str, state: State) -> tuple[str, int, int] | None:
@@ -1063,6 +1224,11 @@ def install_launcher(autostart: bool) -> None:
 
 def start_hud_process() -> None:
     """Start the HUD as its own process, so the launcher can close."""
+    spawn_self("--hud")
+
+
+def spawn_self(*flags: str) -> None:
+    """Start another MeritHUD process (HUD, settings, statistics), detached."""
     import subprocess
     exe, extra = launch_command()
     kw: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
@@ -1071,7 +1237,7 @@ def start_hud_process() -> None:
         kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | NEW_PROCESS_GROUP
     else:
         kw["start_new_session"] = True
-    subprocess.Popen([exe, *extra, "--hud"], **kw)
+    subprocess.Popen([exe, *extra, *flags], **kw)
 
 
 def stop_hud_process() -> bool:
@@ -1114,6 +1280,105 @@ def remove_old_launchers() -> None:
             print(f"removed old {f}")
 
 
+LANG = "en"
+
+
+def system_language() -> str:
+    import locale
+    names = [os.environ.get(k, "") for k in ("LC_ALL", "LC_MESSAGES", "LANG")]
+    try:
+        names.append(locale.getlocale()[0] or "")
+    except ValueError:
+        pass
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            names.append(locale.windows_locale.get(
+                ctypes.windll.kernel32.GetUserDefaultUILanguage(), ""))
+        except Exception:
+            pass
+    return "de" if any(n.lower().startswith(("de", "german")) for n in names if n) else "en"
+
+
+def tr(text: str) -> str:
+    """Translate a user-interface text (launcher, settings, statistics, tray)."""
+    return DE.get(text, text) if LANG == "de" else text
+
+
+def version_tuple(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def latest_release() -> tuple[str, str] | None:
+    """(version, page URL) of the newest GitHub release, or None if offline."""
+    import urllib.request
+    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
+                                 headers={"User-Agent": f"MeritHUD/{__version__}",
+                                          "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=6) as r:
+            data = json.load(r)
+        return data["tag_name"].lstrip("v"), data["html_url"]
+    except Exception:  # noqa: BLE001 - no network, rate limit, ...
+        return None
+
+
+def journal_stats(folder: Path) -> dict[str, dict]:
+    """Per commander: merits/kills/credits/minutes per day and one entry per game session."""
+    out: dict[str, dict] = {}
+    want = {"Commander", "LoadGame", "PowerplayMerits", "Bounty", "FactionKillBond"}
+    files = sorted(glob.glob(str(folder / "Journal.*.log")), key=os.path.getmtime)
+
+    def close(c: dict, sess: dict, end: float) -> None:
+        sess["end"] = max(end, sess["start"])
+        day = datetime.fromtimestamp(sess["start"]).strftime("%Y-%m-%d")
+        c["days"].setdefault(day, {"merits": 0, "kills": 0, "credits": 0,
+                                   "minutes": 0})["minutes"] += (sess["end"] - sess["start"]) / 60
+
+    for f in files:
+        cmdr: str | None = None
+        sess: dict | None = None
+        with open(f, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                m = EVENT_RE.search(line, 0, 90)
+                if not m or m.group(1) not in want:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                name, t = ev["event"], _ts(ev)
+                if name == "Commander":
+                    cmdr = ev.get("Name") or cmdr
+                    continue
+                if name == "LoadGame":
+                    if sess:  # back to the main menu and in again
+                        close(out[sess["cmdr"]], sess, t)
+                    cmdr = ev.get("Commander") or cmdr
+                    sess = {"start": t, "end": t, "merits": 0, "kills": 0, "credits": 0,
+                            "cmdr": cmdr or "?"}
+                    out.setdefault(cmdr or "?", {"days": {}, "sessions": []})["sessions"].append(sess)
+                    continue
+                c = out.setdefault(cmdr or "?", {"days": {}, "sessions": []})
+                day = datetime.fromtimestamp(t).strftime("%Y-%m-%d")
+                d = c["days"].setdefault(day, {"merits": 0, "kills": 0, "credits": 0, "minutes": 0})
+                if name == "PowerplayMerits":
+                    gain = max(int(ev.get("MeritsGained", 0)), 0)
+                    d["merits"] += gain
+                    if sess:
+                        sess["merits"] += gain
+                else:
+                    cr = int(ev.get("TotalReward", ev.get("Reward", 0)))
+                    d["kills"] += 1
+                    d["credits"] += cr
+                    if sess:
+                        sess["kills"] += 1
+                        sess["credits"] += cr
+        if sess:
+            close(out[sess["cmdr"]], sess, os.path.getmtime(f))
+    return out
+
+
 def apply_settings(opt, cfg: dict) -> None:
     """Copy the saved settings (or their defaults) onto the options object `opt`."""
     cfg = dict(cfg)
@@ -1132,6 +1397,10 @@ def apply_settings(opt, cfg: dict) -> None:
     opt.volume = min(max(float(opt.volume), 0.0), 1.0)
     opt.margin_x, opt.margin_y = int(opt.margin_x), int(opt.margin_y)
     globals()["TICK_HOUR"] = int(opt.tick_hour) % 24
+    lang = opt.language if opt.language in ("en", "de") else system_language()
+    globals()["LANG"] = lang
+    if not isinstance(opt.goals, dict):
+        opt.goals = {}
 
 
 def settings_dict(opt) -> dict:
@@ -1217,6 +1486,8 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             self.visible_sections: list[str] = []
             self.user_hidden = False
             self.toggle_req = threading.Event()
+            self.tray = None       # tray icon and its menu (set by make_tray)
+            self.tray_menu = None
             self.running = True
             self.last_game_check = 0.0
             self.prev_shields: bool | None = None
@@ -1262,7 +1533,7 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             return int(float(args.bounty_limit) * 1_000_000)
 
         def _h(self, name: str) -> int:
-            extra = 12 if name == "week" and parse_goal(args.goal, state) else 0
+            extra = 12 if name == "week" and parse_goal(goal_for(args, state), state) else 0
             return base_heights[name] + extra
 
         def _target(self) -> dict | None:
@@ -1526,7 +1797,7 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             self.text(p, gx1, gy1 + 2 * s,
                       f"{HISTORY_H}H · PEAK {fmt(peak)}/H" if max(vals) else f"{HISTORY_H}H",
                       6, dim, "r")
-            goal = parse_goal(args.goal, state)
+            goal = parse_goal(goal_for(args, state), state)
             if goal:
                 label, target, have = goal
                 left = target - have
@@ -1745,9 +2016,13 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
     app.setApplicationName("MeritHUD")
     app.setWindowIcon(draw_icon(64))
     shot = getattr(args, "screenshot", None)
-    if mode in ("config", "launcher"):
-        win = make_config_window(Overlay) if mode == "config" else \
-            make_launcher_window(Overlay, reader)
+    if mode in ("config", "launcher", "stats"):
+        if mode == "config":
+            win = make_config_window(Overlay, state)
+        elif mode == "stats":
+            win = make_stats_window(reader.folder)
+        else:
+            win = make_launcher_window(Overlay, reader, state)
         win.show()
         if shot:  # documentation screenshots
             QTimer.singleShot(1500, lambda: (win.grab().save(shot), QApplication.quit()))
@@ -1758,6 +2033,7 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
         signal.signal(signal.SIGTERM, lambda *_: (write_session(state), sys.exit(0)))
     app.setQuitOnLastWindowClosed(False)  # hiding the panel must not end the program
     ov = Overlay()
+    ov.tray = make_tray(ov, app, state) if args.tray else None
     if shot:  # documentation screenshots: the panel with its transparency
         QTimer.singleShot(1500, lambda: (ov.tick(), ov.grab().save(shot), QApplication.quit()))
     ov.running = game_running() if args.wait else True
@@ -1767,7 +2043,7 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
     app.exec()
 
 
-def make_config_window(overlay_cls):
+def make_config_window(overlay_cls, state):
     """The settings window: sections, position, look, behaviour, journal folder."""
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox,
@@ -1780,18 +2056,18 @@ def make_config_window(overlay_cls):
     class ConfigWindow(QWidget):
         def __init__(self) -> None:
             super().__init__()
-            self.setWindowTitle("MeritHUD – Settings")
-            self.setMinimumWidth(640)
+            self.setWindowTitle(tr("MeritHUD – Settings"))
+            self.setMinimumWidth(700)
             self.setStyleSheet(STYLE)
             self.preview = overlay_cls(preview=True, on_moved=self._moved)
             self.preview.show()
             tabs = QTabWidget()
-            tabs.addTab(self._sections_tab(), "Sections")
-            tabs.addTab(self._position_tab(), "Position && look")
-            tabs.addTab(self._behaviour_tab(), "Behaviour")
-            tabs.addTab(self._journal_tab(), "Journal")
-            save, cancel, reset = QPushButton("Save"), QPushButton("Cancel"), \
-                QPushButton("Defaults")
+            tabs.addTab(self._sections_tab(), tr("Sections"))
+            tabs.addTab(self._position_tab(), tr("Position && look"))
+            tabs.addTab(self._behaviour_tab(), tr("Behaviour"))
+            tabs.addTab(self._journal_tab(), tr("Journal"))
+            save, cancel, reset = QPushButton(tr("Save")), QPushButton(tr("Cancel")), \
+                QPushButton(tr("Defaults"))
             save.setDefault(True)
             save.clicked.connect(self._save)
             cancel.clicked.connect(self.close)
@@ -1802,9 +2078,9 @@ def make_config_window(overlay_cls):
             buttons.addWidget(cancel)
             buttons.addWidget(save)
             root = QVBoxLayout(self)
-            hint = QLabel("The preview on your screen shows every chosen section with live data. "
+            hint = QLabel(tr("The preview on your screen shows every chosen section with live data. "
                           "Drag it with the mouse to place it. Saved changes reach a running "
-                          "overlay within a second.")
+                          "overlay within a second."))
             hint.setWordWrap(True)
             hint.setObjectName("hint")
             root.addWidget(hint)
@@ -1816,10 +2092,12 @@ def make_config_window(overlay_cls):
         def _sections_tab(self) -> QWidget:
             w = QWidget()
             self.list = QListWidget()
+            self.list.setWordWrap(True)
+            self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             self.list.setDragDropMode(QAbstractItemView.InternalMove)
             self.list.itemChanged.connect(self._sections_changed)
             self.list.model().rowsMoved.connect(self._sections_changed)
-            up, down = QPushButton("▲ Up"), QPushButton("▼ Down")
+            up, down = QPushButton(tr("▲ Up")), QPushButton(tr("▼ Down"))
             up.clicked.connect(lambda: self._move_item(-1))
             down.clicked.connect(lambda: self._move_item(1))
             side = QVBoxLayout()
@@ -1830,8 +2108,8 @@ def make_config_window(overlay_cls):
             row.addWidget(self.list, 1)
             row.addLayout(side)
             lay = QVBoxLayout(w)
-            lay.addWidget(QLabel("Tick the sections to show; drag them (or use the buttons) "
-                                 "to change the order."))
+            lay.addWidget(QLabel(tr("Tick the sections to show; drag them (or use the buttons) "
+                                 "to change the order.")))
             lay.addLayout(row)
             return w
 
@@ -1840,9 +2118,9 @@ def make_config_window(overlay_cls):
             f = QFormLayout(w)
             self.corner = QComboBox()
             for c in CORNERS:
-                self.corner.addItem(c.replace("-", " ").capitalize(), c)
+                self.corner.addItem(tr(c.replace("-", " ").capitalize()), c)
             self.screen_box = QComboBox()
-            self.screen_box.addItem("Primary screen", None)
+            self.screen_box.addItem(tr("Primary screen"), None)
             for i, scr in enumerate(QApplication.screens()):
                 g = scr.geometry()
                 self.screen_box.addItem(f"{i}: {scr.name()} ({g.width()}×{g.height()})", i)
@@ -1855,13 +2133,13 @@ def make_config_window(overlay_cls):
             self.scale.setSingleStep(0.1)
             self.bg = self._slider(0, 100)
             self.alpha = self._slider(20, 100)
-            f.addRow("Corner", self.corner)
-            f.addRow("Screen", self.screen_box)
-            f.addRow("Distance from the side", self.mx)
-            f.addRow("Distance from top/bottom", self.my)
-            f.addRow("Size", self.scale)
-            f.addRow("Background opacity", self.bg)
-            f.addRow("Overall opacity", self.alpha)
+            f.addRow(tr("Corner"), self.corner)
+            f.addRow(tr("Screen"), self.screen_box)
+            f.addRow(tr("Distance from the side"), self.mx)
+            f.addRow(tr("Distance from top/bottom"), self.my)
+            f.addRow(tr("Size"), self.scale)
+            f.addRow(tr("Background opacity"), self.bg)
+            f.addRow(tr("Overall opacity"), self.alpha)
             for wd in (self.corner, self.screen_box):
                 wd.currentIndexChanged.connect(self._position_changed)
             for wd in (self.mx, self.my, self.scale, self.bg, self.alpha):
@@ -1872,12 +2150,12 @@ def make_config_window(overlay_cls):
             w = QWidget()
             f = QFormLayout(w)
             self.hotkey = QLineEdit()
-            self.hotkey.setPlaceholderText("e.g. ctrl+shift+h, F9, pause (empty = off)")
-            self.wait = QCheckBox("Stay hidden until Elite is running")
-            self.auto = QCheckBox("Show combat / materials / fighter only when they matter")
-            self.sound = QCheckBox("Sound alerts")
+            self.hotkey.setPlaceholderText(tr("e.g. ctrl+shift+h, F9, pause (empty = off)"))
+            self.wait = QCheckBox(tr("Stay hidden until Elite is running"))
+            self.auto = QCheckBox(tr("Show combat / materials / fighter only when they matter"))
+            self.sound = QCheckBox(tr("Sound alerts"))
             self.volume = self._slider(0, 100)
-            test = QPushButton("Test")
+            test = QPushButton(tr("Test"))
             test.clicked.connect(lambda: (self._collect(), self.preview.play("rank", True)))
             vol = QHBoxLayout()
             vol.addWidget(self.volume, 1)
@@ -1886,7 +2164,7 @@ def make_config_window(overlay_cls):
             self.bounty.setRange(0, 100000)
             self.bounty.setSuffix(" M CR")
             self.goal_kind = QComboBox()
-            self.goal_kind.addItems(["No goal", "Total merits", "Merits this week"])
+            self.goal_kind.addItems([tr("No goal"), tr("Total merits"), tr("Merits this week")])
             self.goal_val = QSpinBox()
             self.goal_val.setRange(0, 100_000_000)
             self.goal_val.setSingleStep(1000)
@@ -1896,17 +2174,29 @@ def make_config_window(overlay_cls):
             goal.addWidget(self.goal_val, 1)
             self.tick = QSpinBox()
             self.tick.setRange(0, 23)
-            self.tick.setSuffix(":00 UTC (Thursday)")
-            f.addRow("Show/hide key", self.hotkey)
-            f.addRow("", QLabel("A new key applies when the overlay is started again."))
+            self.tick.setSuffix(tr(":00 UTC (Thursday)"))
+            self.lang = QComboBox()
+            for code, name in (("auto", tr("System language")), ("en", "English"),
+                               ("de", "Deutsch")):
+                self.lang.addItem(name, code)
+            self.tray_cb = QCheckBox(tr("Tray icon while the HUD runs"))
+            self.upd_cb = QCheckBox(tr("Check GitHub for new versions (in the launcher)"))
+            f.addRow(tr("Show/hide key"), self.hotkey)
+            f.addRow("", QLabel(tr("A new key applies when the overlay is started again.")))
             f.addRow("", self.wait)
             f.addRow("", self.auto)
             f.addRow("", self.sound)
-            f.addRow("Volume", vol)
-            f.addRow("Bounty warning above", self.bounty)
-            f.addRow("Merit goal", goal)
-            f.addRow("Weekly tick", self.tick)
-            for wd in (self.wait, self.auto, self.sound):
+            f.addRow(tr("Volume"), vol)
+            f.addRow(tr("Bounty warning above"), self.bounty)
+            f.addRow(tr("Merit goal") + (f"\nCMDR {state.commander}" if state.commander else ""),
+                     goal)
+            f.addRow(tr("Weekly tick"), self.tick)
+            f.addRow("", self.tray_cb)
+            f.addRow("", self.upd_cb)
+            f.addRow(tr("Language"), self.lang)
+            f.addRow("", QLabel(tr("Language, tray icon: apply when MeritHUD is started again.")))
+            self.lang.currentIndexChanged.connect(self._collect)
+            for wd in (self.wait, self.auto, self.sound, self.tray_cb, self.upd_cb):
                 wd.toggled.connect(self._collect)
             for wd in (self.volume, self.bounty, self.goal_val, self.tick):
                 wd.valueChanged.connect(self._collect)
@@ -1918,8 +2208,8 @@ def make_config_window(overlay_cls):
             w = QWidget()
             lay = QVBoxLayout(w)
             self.jdir = QLineEdit()
-            self.jdir.setPlaceholderText("empty = detect automatically")
-            browse, detect = QPushButton("Browse…"), QPushButton("Detect")
+            self.jdir.setPlaceholderText(tr("empty = detect automatically"))
+            browse, detect = QPushButton(tr("Browse…")), QPushButton(tr("Detect"))
             browse.clicked.connect(self._browse)
             detect.clicked.connect(lambda: self.jdir.setText(""))
             row = QHBoxLayout()
@@ -1929,10 +2219,10 @@ def make_config_window(overlay_cls):
             self.jinfo = QLabel()
             self.jinfo.setWordWrap(True)
             self.jdir.textChanged.connect(self._journal_changed)
-            lay.addWidget(QLabel("Folder with the Journal.*.log files:"))
+            lay.addWidget(QLabel(tr("Folder with the Journal.*.log files:")))
             lay.addLayout(row)
             lay.addWidget(self.jinfo)
-            lay.addWidget(QLabel("A changed folder applies when the overlay is started again."))
+            lay.addWidget(QLabel(tr("A changed folder applies when the overlay is started again.")))
             lay.addStretch(1)
             return w
 
@@ -1948,7 +2238,7 @@ def make_config_window(overlay_cls):
             self.list.clear()
             order = list(opt.sections) + [n for n in SECTIONS if n not in opt.sections]
             for name in order:
-                it = QListWidgetItem(f"{name}  –  {SECTION_HELP[name]}")
+                it = QListWidgetItem(f"{name}  –  {tr(SECTION_HELP[name])}")
                 it.setData(Qt.UserRole, name)
                 it.setFlags(it.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsDragEnabled)
                 it.setCheckState(Qt.Checked if name in opt.sections else Qt.Unchecked)
@@ -1967,7 +2257,10 @@ def make_config_window(overlay_cls):
             self.sound.setChecked(bool(opt.sound))
             self.volume.setValue(int(opt.volume * 100))
             self.bounty.setValue(float(opt.bounty_limit))
-            g = (opt.goal or "").replace(",", "")
+            self.tray_cb.setChecked(bool(opt.tray))
+            self.upd_cb.setChecked(bool(opt.check_updates))
+            self.lang.setCurrentIndex(max(self.lang.findData(opt.language), 0))
+            g = goal_for(opt, state).replace(",", "")
             kind = 2 if g.startswith("week:") else (1 if g else 0)
             self.goal_kind.setCurrentIndex(kind)
             try:
@@ -1998,7 +2291,14 @@ def make_config_window(overlay_cls):
             opt.volume = self.volume.value() / 100
             opt.bounty_limit = self.bounty.value()
             kind, val = self.goal_kind.currentIndex(), self.goal_val.value()
-            opt.goal = "" if kind == 0 or not val else (f"week:{val}" if kind == 2 else str(val))
+            spec = "" if kind == 0 or not val else (f"week:{val}" if kind == 2 else str(val))
+            if state.commander:  # a goal for this commander only
+                opt.goals = {**(opt.goals or {}), state.commander: spec}
+            else:
+                opt.goal = spec
+            opt.tray = self.tray_cb.isChecked()
+            opt.check_updates = self.upd_cb.isChecked()
+            opt.language = self.lang.currentData()
             self.goal_val.setEnabled(kind != 0)
             opt.tick_hour = self.tick.value()
             globals()["TICK_HOUR"] = opt.tick_hour
@@ -2026,7 +2326,7 @@ def make_config_window(overlay_cls):
 
         def _browse(self) -> None:
             start = self.jdir.text() or str(default_journal_dir() or Path.home())
-            d = QFileDialog.getExistingDirectory(self, "Journal folder", start)
+            d = QFileDialog.getExistingDirectory(self, tr("Journal folder"), start)
             if d:
                 self.jdir.setText(d)
 
@@ -2066,7 +2366,184 @@ def make_config_window(overlay_cls):
     return ConfigWindow()
 
 
-def make_launcher_window(overlay_cls, reader):
+def make_tray(ov, app, state):
+    """Tray icon of the running HUD: show/hide, settings, statistics, quit."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+    if not QSystemTrayIcon.isSystemTrayAvailable():
+        return None  # e.g. GNOME without an AppIndicator extension
+    tray = QSystemTrayIcon(QIcon(draw_icon(64)), app)
+    menu = QMenu()
+    menu.addAction(tr("Show / hide HUD")).triggered.connect(ov.toggle_req.set)
+    menu.addAction(tr("Settings…")).triggered.connect(lambda: spawn_self("--config"))
+    menu.addAction(tr("Statistics…")).triggered.connect(lambda: spawn_self("--stats"))
+    menu.addSeparator()
+    menu.addAction(tr("Quit HUD")).triggered.connect(app.quit)
+    tray.setContextMenu(menu)
+    tray.activated.connect(lambda reason: ov.toggle_req.set()
+                           if reason == QSystemTrayIcon.Trigger else None)
+    ov.tray_menu = menu  # keep a reference: the tray does not own its menu
+
+    def tip() -> None:
+        st = state
+        if st.merits is not None:
+            r = rank_for_merits(st.merits)
+            tray.setToolTip(f"MeritHUD · {tr('Rank')} {r} · {fmt(rank_threshold(r + 1) - st.merits)} "
+                            f"{tr('to go')} · {fmt_cr(st.unpaid())} CR {tr('unpaid')}")
+    timer = QTimer(tray)
+    timer.timeout.connect(tip)
+    timer.start(5000)
+    tip()
+    tray.show()
+    return tray
+
+
+def make_stats_window(folder: Path):
+    """Statistics from the whole journal history: per day, per week, per session."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QPainter
+    from PySide6.QtWidgets import (QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
+                                   QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    data = journal_stats(folder)
+
+    class BarChart(QWidget):
+        def __init__(self) -> None:
+            super().__init__()
+            self.setMinimumHeight(200)
+            self.items: list[tuple[str, float]] = []
+
+        def set_items(self, items: list[tuple[str, float]]) -> None:
+            self.items = items
+            self.update()
+
+        def paintEvent(self, _e) -> None:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            w, h = self.width(), self.height()
+            p.fillRect(self.rect(), QColor("#161616"))
+            if not self.items:
+                return
+            peak = max(v for _, v in self.items) or 1
+            n = len(self.items)
+            bw = (w - 20) / n
+            base = h - 22
+            for i, (label, v) in enumerate(self.items):
+                x = 10 + i * bw
+                bh = (base - 18) * v / peak
+                p.fillRect(QRectF(x + 1, base - bh, max(bw - 2, 1), bh),
+                           QColor("#ffb347") if i == n - 1 else QColor("#ff8c00"))
+                p.setPen(QColor("#d07400"))
+                if n <= 31 or i % max(n // 15, 1) == 0:
+                    p.drawText(QRectF(x - 10, base + 3, bw + 20, 16), Qt.AlignHCenter, label)
+                if v and bw > 28:
+                    p.setPen(QColor("#f0d8b8"))
+                    p.drawText(QRectF(x - 10, base - bh - 16, bw + 20, 14), Qt.AlignHCenter,
+                               fmt_cr(int(v)) if v >= 10000 else fmt(v))
+            p.end()
+
+    class StatsWindow(QWidget):
+        def __init__(self) -> None:
+            super().__init__()
+            self.setWindowTitle(tr("MeritHUD – Statistics"))
+            self.setStyleSheet(STYLE)
+            self.resize(760, 640)
+            self.cmdr = QComboBox()
+            cmdrs = sorted(data, key=lambda c: -sum(d["merits"] for d in data[c]["days"].values()))
+            for c in cmdrs:
+                self.cmdr.addItem(f"CMDR {c}", c)
+            self.period = QComboBox()
+            for days in (14, 30, 90, 365):
+                self.period.addItem(tr("Last {n} days").format(n=days), days)
+            self.metric_box = QComboBox()
+            for key, label in (("merits", "Merits"), ("kills", "Kills"),
+                               ("credits", "Credits"), ("minutes", "Hours played")):
+                self.metric_box.addItem(tr(label), key)
+            top = QHBoxLayout()
+            top.addWidget(self.cmdr)
+            top.addWidget(self.period)
+            top.addWidget(self.metric_box)
+            top.addStretch(1)
+            self.cards = QGridLayout()
+            self.card_labels = []
+            for i in range(6):
+                val, cap = QLabel(), QLabel()
+                val.setObjectName("cardval")
+                cap.setObjectName("hint")
+                self.cards.addWidget(val, (i // 3) * 2, i % 3)
+                self.cards.addWidget(cap, (i // 3) * 2 + 1, i % 3)
+                self.card_labels.append((val, cap))
+            self.chart = BarChart()
+            self.table = QTableWidget(0, 6)
+            self.table.setHorizontalHeaderLabels([tr(x) for x in (
+                "Session", "Duration", "Merits", "Kills", "Credits", "Merits / h")])
+            self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+            self.table.verticalHeader().setVisible(False)
+            self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+            lay = QVBoxLayout(self)
+            lay.addLayout(top)
+            lay.addLayout(self.cards)
+            lay.addWidget(self.chart, 1)
+            lay.addWidget(QLabel(tr("Recent sessions")))
+            lay.addWidget(self.table, 1)
+            for cb in (self.cmdr, self.period, self.metric_box):
+                cb.currentIndexChanged.connect(self.refresh)
+            if not data:
+                lay.insertWidget(1, QLabel(tr("No journal data found.")))
+            self.refresh()
+
+        def refresh(self, *_a) -> None:
+            c = data.get(self.cmdr.currentData())
+            if not c:
+                return
+            days, key = self.period.currentData(), self.metric_box.currentData()
+            today = datetime.now().date()
+            items = []
+            for i in range(days - 1, -1, -1):
+                d = (today - timedelta(days=i))
+                v = c["days"].get(d.strftime("%Y-%m-%d"), {}).get(key, 0)
+                items.append((d.strftime("%d.%m") if days <= 31 else d.strftime("%d.%m"),
+                              v / 60 if key == "minutes" else v))
+            self.chart.set_items(items)
+            # cards
+            tick = last_tick()
+            def merits_between(a: float, b: float) -> int:
+                return sum(sv["merits"] for sv in c["sessions"] if a <= sv["start"] < b)
+            start = datetime.combine(today - timedelta(days=days - 1), datetime.min.time())
+            sel = [v for k, v in c["days"].items()
+                   if datetime.strptime(k, "%Y-%m-%d") >= start]
+            merits = sum(v["merits"] for v in sel)
+            hours = sum(v["minutes"] for v in sel) / 60
+            best = max(c["days"].items(), key=lambda kv: kv[1]["merits"], default=None)
+            cards = [
+                (fmt(merits_between(tick, time.time() + 1)), tr("Merits this Powerplay week")),
+                (fmt(merits_between(tick - 7 * 86400, tick)), tr("Merits last week")),
+                (fmt(merits / hours) if hours else "–", tr("Merits per hour played")),
+                (fmt(sum(v["kills"] for v in sel)), tr("Kills in this period")),
+                (fmt_cr(sum(v["credits"] for v in sel)) + " CR", tr("Credits earned")),
+                ((f"{fmt(best[1]['merits'])}  ({best[0]})" if best else "–"), tr("Best day")),
+            ]
+            for (val, cap), (v, label) in zip(self.card_labels, cards):
+                val.setText(v)
+                cap.setText(label)
+            # sessions table, newest first
+            sess = [x for x in reversed(c["sessions"]) if x["end"] - x["start"] > 60][:50]
+            self.table.setRowCount(len(sess))
+            for r, x in enumerate(sess):
+                mins = (x["end"] - x["start"]) / 60
+                row = [datetime.fromtimestamp(x["start"]).strftime("%Y-%m-%d %H:%M"),
+                       f"{int(mins // 60)}h{int(mins % 60):02d}", fmt(x["merits"]), str(x["kills"]),
+                       fmt_cr(x["credits"]), fmt(x["merits"] / (mins / 60)) if mins > 5 else "–"]
+                for col, v in enumerate(row):
+                    it = QTableWidgetItem(v)
+                    if col:
+                        it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    self.table.setItem(r, col, it)
+
+    return StatsWindow()
+
+
+def make_launcher_window(overlay_cls, reader, state):
     """The start window: status, start/stop the HUD, settings, shortcuts."""
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtGui import QPixmap
@@ -2076,14 +2553,14 @@ def make_launcher_window(overlay_cls, reader):
     class LauncherWindow(QWidget):
         def __init__(self) -> None:
             super().__init__()
-            self.setWindowTitle("MeritHUD")
+            self.setWindowTitle(tr("MeritHUD"))
             self.setStyleSheet(STYLE)
             self.settings = None
             logo = QLabel()
             logo.setPixmap(QPixmap(draw_icon(72)))
             title = QLabel("MeritHUD")
             title.setObjectName("title")
-            sub = QLabel("Powerplay and combat HUD overlay for Elite Dangerous")
+            sub = QLabel(tr("Powerplay and combat HUD overlay for Elite Dangerous"))
             sub.setObjectName("hint")
             head_text = QVBoxLayout()
             head_text.addWidget(title)
@@ -2095,8 +2572,10 @@ def make_launcher_window(overlay_cls, reader):
             self.st_game, self.st_hud, self.st_journal = QLabel(), QLabel(), QLabel()
             self.st_journal.setWordWrap(True)
             grid = QGridLayout()
-            for row, (name, lab) in enumerate((("Elite", self.st_game), ("HUD", self.st_hud),
-                                               ("Journal", self.st_journal))):
+            self.st_cmdr = QLabel(f"CMDR {state.commander}" if state.commander else "–")
+            for row, (name, lab) in enumerate(((tr("Commander"), self.st_cmdr),
+                                               ("Elite", self.st_game), ("HUD", self.st_hud),
+                                               (tr("Journal"), self.st_journal))):
                 key = QLabel(name)
                 key.setObjectName("key")
                 grid.addWidget(key, row, 0, Qt.AlignTop)
@@ -2106,26 +2585,35 @@ def make_launcher_window(overlay_cls, reader):
             self.btn_hud = QPushButton()
             self.btn_hud.setObjectName("big")
             self.btn_hud.clicked.connect(self._toggle_hud)
-            btn_cfg = QPushButton("⚙  Settings")
+            btn_cfg = QPushButton(tr("⚙  Settings"))
             btn_cfg.clicked.connect(self._open_settings)
-            btn_menu = QPushButton("Add to " + ("Start menu" if sys.platform == "win32"
-                                                else "app menu"))
+            btn_menu = QPushButton(tr("Add to Start menu") if sys.platform == "win32"
+                                   else tr("Add to app menu"))
+            btn_stats = QPushButton(tr("📊  Statistics"))
+            btn_stats.clicked.connect(lambda: spawn_self("--stats"))
             btn_menu.clicked.connect(self._install)
-            self.auto = QCheckBox("Start the HUD when I log in (it waits for Elite)")
+            self.auto = QCheckBox(tr("Start the HUD when I log in (it waits for Elite)"))
             self.auto.setChecked(autostart_enabled())
             self.auto.toggled.connect(self._autostart)
-            btn_quit = QPushButton("Close")
+            btn_quit = QPushButton(tr("Close"))
             btn_quit.clicked.connect(self.close)
             row = QHBoxLayout()
             row.addWidget(btn_cfg)
+            row.addWidget(btn_stats)
             row.addWidget(btn_menu)
             bottom = QHBoxLayout()
-            bottom.addWidget(QLabel("Show/hide in game: " + (CONFIG_OPTS.hotkey or "off")))
+            bottom.addWidget(QLabel(tr("Show/hide in game: {key}").format(
+                key=CONFIG_OPTS.hotkey or tr("off")) + f"   ·   v{__version__}"))
             bottom.addStretch(1)
             bottom.addWidget(btn_quit)
 
+            self.update_label = QLabel()
+            self.update_label.setObjectName("update")
+            self.update_label.setOpenExternalLinks(True)
+            self.update_label.hide()
             lay = QVBoxLayout(self)
             lay.addLayout(head)
+            lay.addWidget(self.update_label)
             lay.addSpacing(8)
             lay.addLayout(grid)
             lay.addSpacing(8)
@@ -2138,22 +2626,37 @@ def make_launcher_window(overlay_cls, reader):
             timer = QTimer(self)
             timer.timeout.connect(self._update)
             timer.start(2000)
+            self._release = None
+            if CONFIG_OPTS.check_updates and not getattr(CONFIG_OPTS, "screenshot", None):
+                import threading
+                threading.Thread(target=self._check_release, daemon=True).start()
+
+        def _check_release(self) -> None:
+            self._release = latest_release() or ("", "")  # read by _update in the GUI thread
 
         def _update(self) -> None:
             game = game_running()
-            self.st_game.setText("● running" if game else "○ not running – the HUD appears "
-                                 "when the game starts")
+            self.st_game.setText(tr("● running") if game else
+                                 tr("○ not running – the HUD appears when the game starts"))
             self.st_game.setProperty("ok", game)
             pid = running_instance()
-            self.st_hud.setText("● running" if pid else "○ stopped")
-            self.btn_hud.setText("■  Stop HUD" if pid else "▶  Start HUD")
+            self.st_hud.setText(tr("● running") if pid else tr("○ stopped"))
+            self.btn_hud.setText(tr("■  Stop HUD") if pid else tr("▶  Start HUD"))
             folder = reader.folder
             n = len(glob.glob(str(folder / "Journal.*.log")))
-            self.st_journal.setText(f"{folder}\n{n} journal files" if n else
-                                    "⚠ not found – choose it in Settings → Journal")
+            self.st_journal.setText(f"{folder}\n" + tr("{n} journal files").format(n=n) if n else
+                                    tr("⚠ not found – choose it in Settings → Journal"))
             for lab in (self.st_game, self.st_hud):
                 lab.style().unpolish(lab)
                 lab.style().polish(lab)
+            rel = getattr(self, "_release", None)
+            if rel and rel[0] and version_tuple(rel[0]) > version_tuple(__version__) \
+                    and self.update_label.isHidden():
+                self.update_label.setText(
+                    tr("⬆ Version {v} is available.").format(v=rel[0]) +
+                    f' <a href="{rel[1]}" style="color:#121212">{tr("Download")}</a>')
+                self.update_label.show()
+                self.adjustSize()
 
         def _toggle_hud(self) -> None:
             if running_instance():
@@ -2164,14 +2667,16 @@ def make_launcher_window(overlay_cls, reader):
 
         def _open_settings(self) -> None:
             if self.settings is None or not self.settings.isVisible():
-                self.settings = make_config_window(overlay_cls)
+                self.settings = make_config_window(overlay_cls, state)
             self.settings.show()
             self.settings.raise_()
 
         def _install(self) -> None:
             install_launcher(False)
-            QMessageBox.information(self, "MeritHUD", "MeritHUD is now in your " +
-                                    ("Start menu." if sys.platform == "win32" else "app menu."))
+            QMessageBox.information(self, "MeritHUD", tr("MeritHUD is now in your Start menu.")
+                                    if sys.platform == "win32" else
+                                    tr("MeritHUD is now in your app menu."))
+
 
         def _autostart(self, on: bool) -> None:
             set_autostart(on)
@@ -2188,6 +2693,10 @@ QLabel#hint { color: #d07400; }
 QLabel#title { color: #ff8c00; font-size: 24px; font-weight: bold; letter-spacing: 2px; }
 QLabel#key { color: #d07400; font-weight: bold; padding-right: 10px; }
 QLabel[ok="true"] { color: #3fd14b; }
+QLabel#update { color: #121212; background: #3fd14b; padding: 6px; font-weight: bold; }
+QLabel#cardval { color: #ff8c00; font-size: 20px; font-weight: bold; }
+QTableWidget { background: #1c1c1c; gridline-color: #3a2200; }
+QHeaderView::section { background: #2a1a00; color: #ffb347; border: 0; padding: 4px; }
 QPushButton#big { font-size: 16px; font-weight: bold; padding: 10px; background: #ff8c00;
     color: #121212; }
 QPushButton#big:hover { background: #ffb347; }
@@ -2217,8 +2726,10 @@ def main() -> None:
         description="MeritHUD, a Powerplay and combat HUD overlay for Elite Dangerous. Options marked (saved) are "
                     "remembered; --config opens a settings window for all of them. Without "
                     "--hud, --config or another action it opens the launcher window.")
+    ap.add_argument("--version", action="version", version=f"MeritHUD {__version__}")
     ap.add_argument("--hud", action="store_true",
                     help="start the HUD overlay directly (without the launcher window)")
+    ap.add_argument("--stats", action="store_true", help="open the statistics window")
     ap.add_argument("--config", "--move", action="store_true", dest="config",
                     help="open the settings window with a live, draggable preview")
     ap.add_argument("--journal-dir", help="journal folder; '' = detect automatically (saved)")
@@ -2247,6 +2758,11 @@ def main() -> None:
     ap.add_argument("--goal", help="merit goal: 167000 (total) or week:20000 (this week); "
                                    "'' clears it (saved)")
     ap.add_argument("--tick-hour", type=int, help="UTC hour of the Thursday tick (saved)")
+    ap.add_argument("--tray", action=bo, help="tray icon while the HUD runs (saved)")
+    ap.add_argument("--check-updates", action=bo,
+                    help="look for a newer release on GitHub in the launcher (saved)")
+    ap.add_argument("--language", choices=["auto", "en", "de"],
+                    help="language of the windows: auto (system), en, de (saved)")
     ap.add_argument("--exit-with-game", action="store_true",
                     help="quit (instead of hiding) when the game shuts down")
     ap.add_argument("--install", action="store_true",
@@ -2304,15 +2820,16 @@ def main() -> None:
     state = State()
     reader = JournalReader(folder, state)
     reader.bootstrap()
-    state.goal_spec = args.goal
+    state.goal_spec = goal_for(args, state)
 
     if args.once:
         print("\n".join(text_summary(state, reader)))
         return
-    if args.config or not (args.hud or args.exit_with_game):
-        # settings window, or the launcher when started without --hud (e.g. double-click)
+    if args.config or args.stats or not (args.hud or args.exit_with_game):
+        # settings, statistics, or the launcher when started without --hud (double-click)
         CONFIG_OPTS.__dict__.update(vars(args))
-        run_overlay(CONFIG_OPTS, reader, state, "config" if args.config else "launcher")
+        mode = "config" if args.config else ("stats" if args.stats else "launcher")
+        run_overlay(CONFIG_OPTS, reader, state, mode)
         return
     other = running_instance()
     if other:

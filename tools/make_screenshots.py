@@ -85,11 +85,37 @@ def demo_journal(folder: Path) -> None:
         {"StarSystem": "Wolf 406", "StarClass": "G"}]}))
 
 
+def demo_history(folder: Path, days: int = 30) -> None:
+    """Older journal files, one game session on most days, for the statistics window."""
+    rnd = random.Random(11)
+    today = datetime.now(timezone.utc).replace(hour=18, minute=0, second=0, microsecond=0)
+    merits = 120_000
+    for d in range(days, 0, -1):
+        if rnd.random() < 0.3:  # days off
+            continue
+        start = today - timedelta(days=d, minutes=rnd.randint(0, 240))
+        hours = rnd.uniform(0.7, 3.5)
+        ev = [{"timestamp": ts(start), "event": "LoadGame", "Commander": "Demo"}]
+        t = start + timedelta(minutes=5)
+        while t < start + timedelta(hours=hours):
+            reward = rnd.choice([180_000, 260_000, 410_000, 650_000])
+            ev.append({"timestamp": ts(t), "event": "Bounty", "TotalReward": reward})
+            gained = rnd.randint(60, 240)
+            merits += gained
+            ev.append({"timestamp": ts(t), "event": "PowerplayMerits", "MeritsGained": gained,
+                       "TotalMerits": merits})
+            t += timedelta(minutes=rnd.randint(3, 8))
+        f = folder / f"Journal.{start.strftime('%Y-%m-%dT%H%M%S')}.01.log"
+        f.write_text("\n".join(json.dumps(e) for e in ev) + "\n", encoding="utf-8")
+        end = (start + timedelta(hours=hours)).timestamp()
+        os.utime(f, (end, end))  # the session's end is read from the file time
+
+
 def shoot(journal: Path, cfg: Path, out: Path, *extra: str) -> None:
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=str(cfg),
                XDG_DATA_HOME=str(cfg), APPDATA=str(cfg))
     cmd = [sys.executable, str(ROOT / "merithud.py"), "--journal-dir", str(journal),
-           "--no-wait", "--no-sound", "--screenshot", str(out), *extra]
+           "--no-wait", "--no-sound", "--language", "en", "--screenshot", str(out), *extra]
     subprocess.run(cmd, env=env, check=True, timeout=60)
 
 
@@ -142,6 +168,7 @@ def main() -> None:
         journal, cfg = tmp / "journal", tmp / "cfg"
         journal.mkdir()
         cfg.mkdir()
+        demo_history(journal)
         demo_journal(journal)
         full = tmp / "full.png"
         shoot(journal, cfg, full, "--hud", "--hotkey", "", "--no-auto-hide", "--goal", "167000",
@@ -154,6 +181,7 @@ def main() -> None:
         shoot(journal, cfg, DOCS / "settings.png", "--config",
               "--sections", "rank,week,system,combat,target,materials")
         shoot(journal, cfg, DOCS / "launcher.png", "--hotkey", "ctrl+shift+h")
+        shoot(journal, cfg, DOCS / "statistics.png", "--stats")
     print("wrote", ", ".join(str(p.relative_to(ROOT)) for p in sorted(DOCS.glob("*.png"))))
 
 

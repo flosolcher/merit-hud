@@ -1,0 +1,19 @@
+name: Feature request
+description: An idea for a new section, value or option
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like MeritHUD to show or do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: When would it help you in the game?
+  - type: textarea
+    id: journal
+    attributes:
+      label: Journal events (optional)
+      description: If you know which journal events or Status.json fields hold the data, name them.

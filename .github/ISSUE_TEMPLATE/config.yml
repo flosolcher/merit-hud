@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Elite Dangerous journal documentation
+    url: https://elite-journal.readthedocs.io/
+    about: Which events and fields the game writes to its journal.
