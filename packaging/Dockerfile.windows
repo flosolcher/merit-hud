@@ -1,0 +1,10 @@
+# Windows .exe built on Linux: Windows Python and PyInstaller running under Wine.
+FROM tobix/pywine:3.12 AS build
+RUN wine python -m pip install --no-cache-dir pyinstaller PySide6
+WORKDIR /src
+COPY merithud.py build/icon.ico ./
+RUN wine pyinstaller --noconfirm --onefile --windowed --name merithud --icon icon.ico \
+        merithud.py
+
+FROM scratch
+COPY --from=build /src/dist/merithud.exe /merithud-windows.exe

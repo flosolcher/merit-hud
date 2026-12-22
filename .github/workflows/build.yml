@@ -1,0 +1,88 @@
+# Builds the standalone programs for Windows and Linux.
+# - Push a tag like v1.0.0: builds both and publishes a GitHub Release with the downloads.
+# - "Run workflow" in the Actions tab: builds both and keeps them as workflow artifacts.
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write  # needed to create the release
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build tools
+        run: python -m pip install pyinstaller PySide6
+      - name: Draw the icon
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python merithud.py --write-icon build/icon.ico
+      - name: Build
+        run: pyinstaller --noconfirm --onefile --windowed --name merithud --icon build/icon.ico merithud.py
+      - name: Smoke test (the packed program starts and draws its icon)
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          ./dist/merithud.exe --write-icon smoke.png
+          test -s smoke.png
+          mv dist/merithud.exe dist/merithud-windows.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: merithud-windows
+          path: dist/merithud-windows.exe
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Draw the icon
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0
+          python -m pip install PySide6
+          python merithud.py --write-icon build/icon.png
+      # Same Debian 12 build as build-docker.sh: runs on Debian 12+, Ubuntu 24.04+, Arch, ...
+      - name: Build in Docker
+        run: DOCKER_BUILDKIT=1 docker build -f packaging/Dockerfile.linux --output type=local,dest=dist .
+      - name: Smoke test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          ./dist/merithud-linux --write-icon smoke.png
+          test -s smoke.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: merithud-linux
+          path: dist/merithud-linux
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x dist/merithud-linux
+          gh release create "${GITHUB_REF_NAME}" dist/merithud-windows.exe dist/merithud-linux \
+            --title "MeritHUD ${GITHUB_REF_NAME}" --generate-notes \
+            --notes "Download **merithud-windows.exe** (Windows 10/11) or **merithud-linux** (Debian 12+, Ubuntu 24.04+, Arch/Manjaro; run \`chmod +x merithud-linux\` first). Start it once with \`--install\` for a menu entry, then open the settings with \`--config\`. The game must run in borderless windowed mode."

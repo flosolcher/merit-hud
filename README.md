@@ -1,0 +1,168 @@
+# MeritHUD
+
+A Powerplay and combat HUD overlay for Elite Dangerous: a translucent panel in a corner of the
+screen, styled like the in-game panels. It reads the game's journal plus `Status.json` and
+`NavRoute.json`, shows your Powerplay rank progress, the weekly merits, the status of the
+system you are in, unpaid bounties, your target, fighter, materials and route. Mouse clicks
+pass through it to the game.
+
+## Download
+
+Get the latest program from the **Releases** page of this repository:
+
+- **Windows 10/11:** `merithud-windows.exe`
+- **Linux** (Debian 12+, Ubuntu 24.04+, Arch/Manjaro, …): `merithud-linux`, then
+  `chmod +x merithud-linux`
+
+No installation and no Python needed. Run it once with `--install` to get a menu entry or
+Start menu shortcuts (MeritHUD and MeritHUD Settings), then set it up with `--config`.
+
+## Sections
+
+All sections are optional, and you choose their order (see below):
+
+| Section | Shows |
+|---|---|
+| `rank` | Powerplay rank, progress bar to the next rank, merits, merits still needed, ETA |
+| `week` | Merits since the weekly tick, countdown to the next tick, merits per hour for the last 8 h |
+| `system` | Powerplay status of the current system: acquisition progress against the strongest rival, or state/control progress/reinforcement/undermining for controlled systems |
+| `combat` | Unpaid bounties (all factions, since your last payout), kills this session, shields, hull, pips; red warnings for overheating, interdiction, danger, silent running, low fuel, under attack |
+| `target` | Locked target: ship, pilot, combat rank, wanted status, bounty, shield/hull (only while a target is locked) |
+| `fighter` | Fighter status (ready, deployed, docked, destroyed), crew name and rank, fighter hull, losses |
+| `materials` | Materials collected this session, the last ones with count/storage limit, how many are full |
+| `route` | Plotted route: jumps left, destination, fuel %, next star and whether it is scoopable (only while a route is plotted) |
+
+Rank thresholds: 2,000 / 5,000 / 9,000 / 15,000 for ranks 2–5, then 8,000 more per rank
+(checked against the journal). The weekly tick is assumed to be Thursday 07:00 UTC; change it
+with `--tick-hour`. The journal records system status only on a jump or at login ("AS OF").
+Powerplay assignments are not in the journal, so the overlay cannot show them.
+
+## Install and run
+
+Needs Python 3.9+ and PySide6:
+
+```sh
+pip install PySide6          # Manjaro: sudo pacman -S pyside6
+python3 merithud.py     # Windows: double-click start-windows.bat
+```
+
+The game has to run in **borderless windowed** mode (Options → Graphics → Display:
+"Randlos"/Borderless). No overlay can draw over exclusive fullscreen.
+
+The journal folder is detected automatically: Windows' (possibly moved) "Saved Games"
+folder; on Linux Steam/Proton (also Flatpak, Snap and extra Steam libraries) and the Wine
+prefixes of Lutris, Heroic and Bottles. If several are found, the one with the newest journal
+wins. Otherwise set it in the settings window or with `--journal-dir` (remembered).
+
+### Start it like a program
+
+```sh
+python3 merithud.py --install              # menu entry (Linux) / Start menu shortcut (Windows)
+python3 merithud.py --install --autostart  # ... and start it at login
+```
+
+By default the overlay **waits for the game**: it stays hidden until Elite is running and
+hides again when it closes. So you can start it once (or at login) and forget about it.
+
+### Settings window
+
+```sh
+python3 merithud.py --config     # or: right-click the menu entry → "MeritHUD Settings"
+```
+
+- **Sections:** tick which sections to show and drag them into the order you want.
+- **Position & look:** corner (top/bottom, left/right), screen, distances from the edges, size,
+  background and overall opacity. A live preview with your real data appears on the screen;
+  drag it with the mouse to place it.
+- **Behaviour:** show/hide key, waiting for the game, auto-hide, sound alerts and volume (with a
+  test button), bounty warning, merit goal, weekly tick hour.
+- **Journal:** shows the detected journal folder, or pick another one.
+
+Saved changes reach a running overlay within a second; only a new hotkey or journal folder
+needs a restart of the overlay.
+
+### Show, hide, stop
+
+- **Ctrl+Shift+H** shows/hides it while you play (change with `--hotkey F9`, `--hotkey pause`
+  etc.). On Linux the key works while the game window has focus.
+- **Stop:** Ctrl+C in its terminal, `python3 merithud.py --quit`, or right-click the menu
+  entry → "Quit MeritHUD". Starting it a second time is refused.
+
+## Features besides the sections
+
+- **Sections only when they matter** (`--auto-hide`, on by default): combat shows with
+  hardpoints out, in danger, within 15 min of a kill, or when bounties are over the limit;
+  materials within 10 min of collecting; fighter while it is out or destroyed.
+- **Sound alerts** (`--sound`, on by default): rank-up, shields down, hull below 50 %,
+  interdiction, fighter destroyed, bounty limit reached. The tones are generated by the
+  script, no sound files needed.
+- **Merit goal:** `--goal 167000` (total) or `--goal week:20000` (this week) adds a line to the
+  week section with what is left and how long that takes at your current rate.
+- **Bounty limit:** unpaid bounties turn red with "CASH IN!" and a beep above
+  `--bounty-limit` million CR (default 50), so you don't lose them all if your ship is destroyed.
+- **Session log:** when the game shuts down, one line is added to `sessions.csv`: start, end,
+  minutes, merits, kills, credits earned, materials collected. Show it with `--sessions`.
+  Location: `~/.local/share/merithud/` (Linux) or `%APPDATA%\merithud\` (Windows).
+
+## Options
+
+Everything in the settings window can also be set on the command line. Options marked "saved"
+are remembered.
+
+| Option | Effect |
+|---|---|
+| `--config` | Open the settings window |
+| `--sections rank,system,combat` | Which sections to show, in this order (saved) |
+| `--list-sections` | List all sections |
+| `--corner top-right` | `top-right`, `top-left`, `bottom-right`, `bottom-left` (saved) |
+| `--margin-x N` / `--margin-y N` | Distance from the side / from top or bottom in pixels (saved) |
+| `--screen 1` | Which monitor, 0 = first (saved) |
+| `--scale 1.5` | Size factor, e.g. for 1440p/4K (saved) |
+| `--bg-alpha 0.45` | Background opacity, 0 = fully transparent; the text stays solid (saved) |
+| `--alpha 1.0` | Opacity of the whole overlay, text included (saved) |
+| `--hotkey ctrl+shift+h` | Show/hide key; `--hotkey ""` turns it off (saved) |
+| `--auto-hide` / `--no-auto-hide` | Show sections only when they matter (saved) |
+| `--wait` / `--no-wait` | Stay hidden until Elite runs (saved) |
+| `--sound` / `--no-sound`, `--volume 0.6` | Sound alerts and their volume (saved) |
+| `--goal 167000` / `--goal week:20000` | Merit goal; `--goal ""` clears it (saved) |
+| `--bounty-limit 50` | Unpaid bounty warning in million CR (saved) |
+| `--tick-hour 7` | UTC hour of the Thursday Powerplay tick (saved) |
+| `--journal-dir PATH` | Journal folder; `--journal-dir ""` = detect again (saved) |
+| `--exit-with-game` | Quit (instead of hiding) when the game shuts down |
+| `--install` / `--autostart` | Create the menu entry / Start menu shortcuts (and login start) |
+| `--quit` | Stop the running overlay |
+| `--sessions` | Print the session log |
+| `--once` | Print the current values in the terminal and exit |
+
+Saved settings are in `~/.config/merithud.json` (Linux) or `%APPDATA%\merithud.json`
+(Windows).
+
+On Linux the overlay uses X11 (XWayland under a Wayland session): only X11 lets it place
+itself, stay above the game and catch the hotkey; the game also runs under XWayland with Proton.
+
+## Build a standalone program
+
+PyInstaller packs Python, Qt and the script into one program that needs no Python installed.
+It cannot cross-compile by itself, so there are three ways:
+
+| Way | Builds | Command |
+|---|---|---|
+| Docker (on Linux) | Linux, Windows (via Wine) | `./build-docker.sh linux`, `./build-docker.sh windows`, `./build-docker.sh all` |
+| GitHub Actions | Windows and Linux; a tag `v*` publishes a Release | `git tag v1.0.0 && git push origin v1.0.0`, or Actions → build → Run workflow |
+| Natively | the system you are on | `./build-linux.sh` or `build-windows.bat` |
+
+Results land in `dist/`. Run the built program once with `--install` to get the menu entry or
+Start menu shortcut for it.
+
+- The Linux binary is built on Debian 12 (glibc 2.36): it runs on Debian 12+, Ubuntu 24.04+
+  and current rolling distributions such as Manjaro and Arch.
+- The release workflow starts each built program once (a smoke test) before publishing it.
+- macOS is not built: Elite runs there only through CrossOver/Whisky. The script itself works
+  on macOS with Python and PySide6 (`--journal-dir` needed).
+- The Docker builds need about 5 GB of disk for the two build images.
+
+## Disclaimer
+
+MeritHUD is a fan-made tool and not affiliated with or endorsed by Frontier Developments.
+Elite Dangerous is a trademark of Frontier Developments plc. MeritHUD only reads the journal
+files the game writes for third-party tools; it does not touch the game itself.
