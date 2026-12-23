@@ -5409,7 +5409,9 @@ def main() -> None:
         val = getattr(args, key, None)
         if val is not None:
             cfg[key], changed = val, True
-    if changed:
+    # A one-off run (--once, --screenshot) uses its options without keeping them: a test
+    # with --journal-dir must not move the user's HUD to that folder.
+    if changed and not (args.once or getattr(args, "screenshot", None)):
         save_config(cfg)
     apply_settings(args, cfg)
 
