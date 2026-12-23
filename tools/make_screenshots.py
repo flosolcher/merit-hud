@@ -41,7 +41,44 @@ def demo_journal(folder: Path) -> None:
                        "Count": 188}],
         Encoded=[{"Name": "shieldcyclerecordings", "Name_Localised": "Distorted Shield Cycle Recordings",
                   "Count": 141}])
+    for i, sysname in enumerate(["Lalande 4141", "Wolf 406", "LP 98-132", "Ross 128"]):
+        add(start - timedelta(minutes=5) + timedelta(seconds=50 * i), "FSDJump", StarSystem=sysname,
+            SystemAddress=1000 + i)
     add(start, "LoadGame", Commander="Demo", Ship="anaconda")
+    add(start, "Rank", Combat=7, Trade=8, Explore=6, Soldier=2, Exobiologist=3, Empire=7,
+        Federation=4, CQC=0)
+    add(start, "Progress", Combat=64, Trade=12, Explore=38, Soldier=55, Exobiologist=71,
+        Empire=100, Federation=27, CQC=0)
+    # a massacre stack: three missions from two factions against the pirates we hunt
+    for i, (giver, kills, reward) in enumerate([("Wolf 406 Group", 70, 14_200_000),
+                                                ("Wolf 406 Group", 60, 9_800_000),
+                                                ("Lalande Union", 90, 17_500_000)]):
+        add(start, "MissionAccepted", Faction=giver, Name="Mission_MassacreWing",
+            LocalisedName="Kill Nanomam Free Alliance pirates", TargetFaction="Nanomam Free Alliance",
+            KillCount=kills, Reward=reward, MissionID=500 + i,
+            Expiry=ts(now + timedelta(hours=30 + 10 * i)))
+    # own fleet carrier, a jump planned
+    add(start, "CarrierStats", CarrierID=77, CarrierType="FleetCarrier", Callsign="DEM-01",
+        Name="DEMO", FuelLevel=742, Finance={"CarrierBalance": 1_250_000_000})
+    add(start, "CarrierLocation", CarrierType="FleetCarrier", CarrierID=77, StarSystem=SYSTEM)
+    add(now - timedelta(minutes=3), "CarrierJumpRequest", CarrierType="FleetCarrier", CarrierID=77,
+        SystemName="Wolf 406", Body="Wolf 406 A", DepartureTime=ts(now + timedelta(minutes=12)))
+    # exobiology: a species sold before (its value is known), one sample taken on this body
+    add(start, "SellOrganicData", BioData=[{"Species": "$Codex_Ent_Bacterial_05_Name;",
+                                            "Species_Localised": "Bacterium Vesicula", "Value": 1_000_000}])
+    add(start, "SAASignalsFound", BodyName=f"{SYSTEM} 3 a", SystemAddress=1, BodyID=9,
+        Signals=[{"Type": "$SAA_SignalType_Biological;", "Count": 3}],
+        Genuses=[{"Genus": "$Codex_Ent_Bacterial_Genus_Name;", "Genus_Localised": "Bacterium"},
+                 {"Genus": "$Codex_Ent_Stratum_Genus_Name;", "Genus_Localised": "Stratum"},
+                 {"Genus": "$Codex_Ent_Osseus_Genus_Name;", "Genus_Localised": "Osseus"}])
+    for kind in ("Log", "Sample", "Analyse"):
+        add(start, "ScanOrganic", ScanType=kind, Genus="$Codex_Ent_Bacterial_Genus_Name;",
+            Species="$Codex_Ent_Bacterial_05_Name;", Species_Localised="Bacterium Vesicula",
+            SystemAddress=1, Body=9)
+    for kind in ("Log", "Sample"):
+        add(start, "ScanOrganic", ScanType=kind, Genus="$Codex_Ent_Stratum_Genus_Name;",
+            Species="$Codex_Ent_Stratum_07_Name;", Species_Localised="Stratum Tectonicas",
+            SystemAddress=1, Body=9)
     add(start, "Loadout", Ship="anaconda", HullHealth=1.0, CargoCapacity=384, FuelCapacity={"Main": 64.0, "Reserve": 1.07},
         Modules=[{"Slot": "Slot03_Size5", "Item": "int_fighterbay_size5_class1"}])
     merits = 152_500
@@ -90,13 +127,19 @@ def demo_journal(folder: Path) -> None:
         # quieter hour in the middle, like a break
         if not (start + timedelta(hours=3) < t < start + timedelta(hours=4)):
             reward = rnd.choice([180_000, 260_000, 410_000, 650_000, 1_100_000])
-            add(t, "Bounty", Target="python", TotalReward=reward,
+            add(t, "Bounty", Target="python", TotalReward=reward, VictimFaction="Nanomam Free Alliance",
                 Rewards=[{"Faction": "Nanomam Free Alliance", "Reward": reward}])
             gained = rnd.randint(70, 260)
             merits += gained
             add(t, "PowerplayMerits", Power=POWER, MeritsGained=gained, TotalMerits=merits)
             kills += 1
         t += timedelta(minutes=rnd.randint(3, 7))
+    for i in range(3):  # Powerplay deliveries
+        t = now - timedelta(minutes=40 - 12 * i)
+        add(t, "PowerplayDeliver", Power=POWER, Type="restrictedintel",
+            Type_Localised="Restricted Intel", Count=120)
+        merits += 760
+        add(t, "PowerplayMerits", Power=POWER, MeritsGained=760, TotalMerits=merits)
     for i, (name, loc) in enumerate([("iron", "Iron"), ("heatconductionwiring", "Heat Conduction Wiring"),
                                      ("germanium", "Germanium")]):
         add(now - timedelta(minutes=6 - i), "MaterialCollected", Category="Raw", Name=name,
@@ -254,6 +297,14 @@ def main() -> None:
               "--sections", "ppcargo", "--no-auto-hide")
         panels.append(out)
         side_by_side(panels, DOCS / "modes.png")
+        panels = []
+        for name, sections in (("more1", "activity,missions"), ("more2", "explore,carrier"),
+                               ("more3", "pilot,route")):
+            out = tmp / f"{name}.png"
+            shoot(journal, cfg, out, "--hud", "--hotkey", "", "--mode-hotkey", "", "--mode",
+                  "custom", "--sections", sections, "--no-auto-hide")
+            panels.append(out)
+        side_by_side(panels, DOCS / "sections-more.png")
     print("wrote", ", ".join(str(p.relative_to(ROOT)) for p in sorted(DOCS.glob("*.png"))))
 
 

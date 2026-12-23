@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-__version__ = "1.6.2"  # the release build replaces this with the git tag
+__version__ = "1.7.0"  # the release build replaces this with the git tag
 REPO = "flosolcher/merit-hud"
 PRICES = None  # Prices(), created when online lookups are on
 POLL_MS = 1000
@@ -35,7 +35,8 @@ LOW_RANKS = [0, 0, 2000, 5000, 9000, 15000]
 STEP = 8000
 
 SECTIONS = ["rank", "week", "system", "combat", "target", "fighter", "materials", "route",
-            "construction", "trade", "mining", "ppcargo"]
+            "construction", "trade", "mining", "ppcargo", "activity", "missions", "explore",
+            "carrier", "pilot"]
 SECTION_HELP = {
     "rank": "Powerplay rank and progress bar to the next rank",
     "week": "merits since the weekly tick, countdown, merits-per-hour graph",
@@ -49,17 +50,81 @@ SECTION_HELP = {
     "trade": "trade profit, cargo with purchase price, sell price here or nearby",
     "mining": "refined tonnes, last prospector result, motherlodes, limpets",
     "ppcargo": "Powerplay goods: units per pickup at your rank, aboard, pickups to fill the hold",
+    "activity": "merits by activity (combat, deliveries, trade …) and merits per hour of each",
+    "missions": "active missions, massacre stacks: kills left, next expiry",
+    "explore": "exobiology samples and distance, bio signals, unsold samples and data",
+    "carrier": "your fleet carrier: tritium, balance, jump countdown and cooldown",
+    "pilot": "pilot ranks and progress: combat, trade, exploration, mercenary, exobiology, navies",
 }
 # Modes switch the HUD between activities; "custom" uses the sections chosen in the settings.
 MODES = {
     "custom": None,
-    "powerplay": ["rank", "week", "system", "ppcargo", "combat", "target", "route"],
-    "architect": ["construction", "route"],
+    "powerplay": ["rank", "week", "activity", "system", "ppcargo", "combat", "missions",
+                  "target", "route"],
+    "architect": ["construction", "route", "carrier"],
     "trading": ["trade", "route"],
     "mining": ["mining", "route"],
+    "exploration": ["explore", "route", "carrier"],
 }
 MODE_NAMES = {"custom": "My sections", "powerplay": "Powerplay", "architect": "Architect",
-              "trading": "Trading", "mining": "Mining"}
+              "trading": "Trading", "mining": "Mining", "exploration": "Exploration"}
+# The activity behind a merit gain: the journal does not name it, but the event right before
+# PowerplayMerits (at most MERIT_LINK_S earlier) is what earned it. Checked on the journals of
+# two commanders: about 90 % of all merits follow one of these events.
+MERIT_LINK_S = 20
+ACTIVITY_EVENTS = {
+    "Bounty": "combat", "FactionKillBond": "combat", "CapShipBond": "combat",
+    "CommitCrime": "combat", "CrimeVictim": "combat", "Interdiction": "combat",
+    "PowerplayDeliver": "delivery", "PowerplayCollect": "delivery",
+    "MarketSell": "trade", "MarketBuy": "trade",
+    "MiningRefined": "mining", "LaunchDrone": "mining", "ProspectedAsteroid": "mining",
+    "AsteroidCracked": "mining",
+    "MaterialCollected": "salvage", "CollectCargo": "salvage", "SearchAndRescue": "salvage",
+    "MultiSellExplorationData": "exploration", "SellExplorationData": "exploration",
+    "SellOrganicData": "exploration", "ScanBaryCentre": "exploration",
+    "SAASignalsFound": "exploration", "NavBeaconScan": "exploration",
+    "ScanOrganic": "exploration", "CodexEntry": "exploration",
+    "HoloscreenHacked": "on foot", "SellMicroResources": "on foot", "CollectItems": "on foot",
+    "MissionCompleted": "missions", "MissionRedirected": "missions",
+}
+ACTIVITY_NAMES = {"combat": "Combat", "delivery": "Deliveries", "trade": "Trade",
+                  "mining": "Mining", "salvage": "Salvage", "exploration": "Exploration",
+                  "on foot": "On foot", "missions": "Missions", "other": "Other"}
+# Exobiology: the distance a new sample must be from the earlier ones of the same species (m),
+# by genus (codex key without "$" and "_Name;"); the rest (Horizons organics) need 100 m.
+GENUS_RANGE = {
+    "codex_ent_aleoids_genus": 150, "codex_ent_bacterial_genus": 500,
+    "codex_ent_cactoid_genus": 300, "codex_ent_clypeus_genus": 150,
+    "codex_ent_conchas_genus": 150, "codex_ent_electricae_genus": 1000,
+    "codex_ent_fonticulus_genus": 500, "codex_ent_shrubs_genus": 150,
+    "codex_ent_fumerolas_genus": 100, "codex_ent_fungoids_genus": 300,
+    "codex_ent_osseus_genus": 800, "codex_ent_recepta_genus": 150,
+    "codex_ent_stratum_genus": 500, "codex_ent_tubus_genus": 800,
+    "codex_ent_tussocks_genus": 200,
+}
+CARRIER_COOLDOWN_S = 5 * 60  # after a carrier jump, until the next one can be planned (about)
+_ELITE = ["Elite", "Elite I", "Elite II", "Elite III", "Elite IV", "Elite V"]
+PILOT_RANKS = {
+    "Combat": ["Harmless", "Mostly Harmless", "Novice", "Competent", "Expert", "Master",
+               "Dangerous", "Deadly"] + _ELITE,
+    "Trade": ["Penniless", "Mostly Penniless", "Peddler", "Dealer", "Merchant", "Broker",
+              "Entrepreneur", "Tycoon"] + _ELITE,
+    "Explore": ["Aimless", "Mostly Aimless", "Scout", "Surveyor", "Trailblazer", "Pathfinder",
+                "Ranger", "Pioneer"] + _ELITE,
+    "Soldier": ["Defenceless", "Mostly Defenceless", "Rookie", "Soldier", "Gunslinger",
+                "Warrior", "Gladiator", "Deadeye"] + _ELITE,
+    "Exobiologist": ["Directionless", "Mostly Directionless", "Compiler", "Collector",
+                     "Cataloguer", "Taxonomist", "Ecologist", "Geneticist"] + _ELITE,
+    "Federation": ["None", "Recruit", "Cadet", "Midshipman", "Petty Officer",
+                   "Chief Petty Officer", "Warrant Officer", "Ensign", "Lieutenant",
+                   "Lt. Commander", "Post Commander", "Post Captain", "Rear Admiral",
+                   "Vice Admiral", "Admiral"],
+    "Empire": ["None", "Outsider", "Serf", "Master", "Squire", "Knight", "Lord", "Baron",
+               "Viscount", "Count", "Earl", "Marquis", "Duke", "Prince", "King"],
+}
+PILOT_LABELS = {"Combat": "COMBAT", "Trade": "TRADE", "Explore": "EXPLORE",
+                "Soldier": "MERC", "Exobiologist": "EXOBIO", "Federation": "FED",
+                "Empire": "EMP"}
 # Landing pad a ship needs (journal ship names); every other ship needs a medium pad.
 LARGE_SHIPS = {"anaconda", "anacondamkii", "federation_corvette", "cutter", "type7", "type9",
                "type9_military", "belugaliner", "panthermkii"}
@@ -116,7 +181,11 @@ EVENTS = {
     "Docked", "Undocked", "ColonisationConstructionDepot", "ColonisationContribution",
     "MarketBuy", "MarketSell", "ProspectedAsteroid", "MiningRefined", "AsteroidCracked",
     "LaunchDrone", "CarrierStats",
-}
+    "MissionAccepted", "MissionFailed", "MissionAbandoned", "MissionRedirected", "Missions",
+    "ScanOrganic", "SellOrganicData", "SAASignalsFound", "FSSBodySignals",
+    "MultiSellExplorationData", "SellExplorationData", "CarrierLocation", "CarrierJumpRequest",
+    "CarrierJumpCancelled", "CarrierDepositFuel", "Rank", "Progress", "Promotion",
+} | set(ACTIVITY_EVENTS)
 EVENT_RE = re.compile(r'"event"\s*:\s*"(\w+)"')
 
 # Status.json flag bits
@@ -143,7 +212,9 @@ DEFAULTS = {"sections": list(SECTIONS), "bg_alpha": 0.45, "alpha": 1.0, "scale":
 CMDR_FIELDS = ["power", "merits", "session_start", "gains", "bounties", "hull", "crew",
                "crew_rank", "has_fighter_bay", "mats", "mat_names", "fuel_cap", "system",
                "depots", "active_depot", "carrier_id", "carrier_stock", "cost",
-               "pp_seen", "pp_collected", "pp_delivered", "last_pp"]
+               "pp_seen", "pp_collected", "pp_delivered", "last_pp", "act_gains", "pp_mt",
+               "missions", "rebuy", "bio_current", "bio_unsold", "bio_done", "expl_unsold",
+               "carrier", "sys_seen", "pilot", "pilot_progress"]
 
 
 def ckey(name: str | None) -> str:
@@ -314,6 +385,30 @@ DE = {
         "Powerplay-Waren: Einheiten pro Abholung bei deinem Rang, an Bord, Abholungen bis "
         "der Frachtraum voll ist",
     "Copy diagnostic info": "Diagnose kopieren",
+    "merits by activity (combat, deliveries, trade …) and merits per hour of each":
+        "Verdienste nach Tätigkeit (Kampf, Lieferungen, Handel …) und Verdienste pro Stunde",
+    "active missions, massacre stacks: kills left, next expiry":
+        "aktive Missionen, Massaker-Stapel: offene Abschüsse, nächster Ablauf",
+    "exobiology samples and distance, bio signals, unsold samples and data":
+        "Exobiologie-Proben und Abstand, Bio-Signale, unverkaufte Proben und Daten",
+    "your fleet carrier: tritium, balance, jump countdown and cooldown":
+        "dein Flottenträger: Tritium, Kontostand, Sprung-Countdown und Abklingzeit",
+    "pilot ranks and progress: combat, trade, exploration, mercenary, exobiology, navies":
+        "Pilotenränge und Fortschritt: Kampf, Handel, Erkundung, Söldner, Exobiologie, Marine",
+    "Exploration": "Erkundung",
+    "Activity": "Tätigkeit",
+    "Share": "Anteil",
+    "≈ Merits / h": "≈ Verdienste / h",
+    "Merits by activity in this period": "Verdienste nach Tätigkeit in diesem Zeitraum",
+    "The activity is the game event right before each merit gain; merits per hour count the time since the previous gain (breaks over 30 min count 5 min).":
+        "Die Tätigkeit ist das Spielereignis direkt vor jedem Verdienstgewinn; Verdienste pro "
+        "Stunde zählen die Zeit seit dem vorigen Gewinn (Pausen über 30 Min. zählen 5 Min.).",
+    "Combat": "Kampf",
+    "Deliveries": "Lieferungen",
+    "Salvage": "Bergung",
+    "On foot": "Zu Fuß",
+    "Missions": "Missionen",
+    "Other": "Sonstiges",
     "● running, but an older version ({v}): restart it to get the new features and settings":
         "● läuft, aber eine ältere Version ({v}): neu starten, um die neuen Funktionen und "
         "Einstellungen zu bekommen",
@@ -459,6 +554,45 @@ def pp_per_pickup(rank: int) -> int:
     return 15 * b - 60
 
 
+def system_progress(ev: dict, power: str | None) -> tuple[str, float] | None:
+    """('acq', own acquisition progress) or ('ctl', control progress) of a system event."""
+    conflict = ev.get("PowerplayConflictProgress") or []
+    if conflict:
+        prog = {c.get("Power"): c.get("ConflictProgress", 0.0) for c in conflict}
+        return ("acq", prog.get(power, 0.0)) if power else None
+    if ev.get("ControllingPower"):
+        return "ctl", ev.get("PowerplayStateControlProgress", 0.0)
+    return None
+
+
+def surface_distance(a: tuple[float, float], b: tuple[float, float], radius: float) -> float:
+    """Metres between two latitude/longitude points on a body of this radius (m)."""
+    import math
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * \
+        math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * radius * math.asin(min(1.0, math.sqrt(h)))
+
+
+def fmt_left(sec: float) -> str:
+    sec = max(int(sec), 0)
+    d, rem = divmod(sec, 86400)
+    h, rem = divmod(rem, 3600)
+    if d:
+        return f"{d}d {h}h"
+    if h:
+        return f"{h}h {rem // 60:02d}m"
+    return f"{rem // 60}:{rem % 60:02d}"
+
+
+def fmt_age(sec: float) -> str:
+    if sec < 3600:
+        return f"{int(sec // 60)} MIN"
+    if sec < 86400:
+        return f"{int(sec // 3600)}H"
+    return f"{int(sec // 86400)}D"
+
+
 def rank_for_merits(merits: int) -> int:
     rank = 1
     while rank_threshold(rank + 1) <= merits:
@@ -594,6 +728,33 @@ class State:
         self.pp_collected = 0                       # this session
         self.pp_delivered = 0
         self.last_pp = 0.0
+        # merits by activity
+        self.last_act: tuple[float, str] | None = None   # (time, activity) of the last event
+        self.act_gains: deque[tuple[float, str, int]] = deque()  # (time, activity, merits)
+        self.pp_mt: deque[tuple[int, int]] = deque(maxlen=200)    # deliveries: (merits, tons)
+        self._pp_deliver = 0                        # tons of the last delivery, until paid
+        # missions (MissionID -> dict), rebuy
+        self.missions: dict[int, dict] = {}
+        self.rebuy = 0
+        # exobiology and exploration
+        self.bio_current: dict | None = None        # species being sampled
+        self.bio_unsold: list[dict] = []            # analysed samples not sold yet
+        self.bio_done: dict[str, set] = {}          # body name -> species analysed there
+        self.bio_values: dict[str, int] = {}        # species -> value seen when selling
+        self.bio_bodies: dict[str, dict] = {}       # body name -> {count, genuses}
+        self.last_bio = 0.0
+        self.expl_unsold: set[str] = set()          # systems visited since data was sold
+        self.expl_learn = [0, 0]                    # credits, systems of past data sales
+        # fleet carrier (own), system progress at earlier visits, route timing, pilot ranks
+        self.carrier: dict = {}
+        self.sys_seen: dict[int, tuple[float, str, float]] = {}  # addr -> (time, kind, value)
+        self.sys_prev: tuple[float, str, float] | None = None
+        self.jump_gaps: deque[float] = deque(maxlen=20)
+        self.last_jump_t = 0.0
+        self.pilot: dict[str, int] = {}
+        self.pilot_progress: dict[str, int] = {}
+        self.last_promotion = 0.0
+        self.loaded_at = 0.0
         self.goal_spec = ""  # merit goal of the current commander (text summary)
         self._saved: dict[str, dict] = {}  # other commanders' values
         # Powerplay
@@ -635,6 +796,8 @@ class State:
     # -- event handling
     def apply(self, ev: dict, live: bool) -> None:
         name = ev.get("event")
+        if name in ACTIVITY_EVENTS:
+            self.last_act = (_ts(ev), ACTIVITY_EVENTS[name])
         fn = getattr(self, "_on_" + name, None) if name else None
         if fn:
             fn(ev, live)
@@ -647,7 +810,15 @@ class State:
             self.session_start = total - gained
         self.merits = total
         if gained > 0 and "timestamp" in ev:
-            self.gains.append((parse_ts(ev["timestamp"]), gained))
+            t = parse_ts(ev["timestamp"])
+            self.gains.append((t, gained))
+            act = "other"
+            if self.last_act and 0 <= t - self.last_act[0] <= MERIT_LINK_S:
+                act = self.last_act[1]
+            self.act_gains.append((t, act, gained))
+            if act == "delivery" and self._pp_deliver:
+                self.pp_mt.append((gained, self._pp_deliver))
+                self._pp_deliver = 0
 
     def _on_Powerplay(self, ev, live):
         self.power = ev.get("Power", self.power)
@@ -699,6 +870,7 @@ class State:
         self.cracked = 0
         self.pp_collected = self.pp_delivered = 0
         self.station = None
+        self.loaded_at = _ts(ev)
 
     def _on_Shutdown(self, ev, live):
         self.target = None
@@ -723,6 +895,7 @@ class State:
         key = ckey(ev.get("Type"))
         self.pp_types[key] = ev.get("Type_Localised") or key
         self.pp_delivered += int(ev.get("Count", 0))
+        self._pp_deliver = int(ev.get("Count", 0))
         self.last_pp = _ts(ev)
 
     def pp_rank(self) -> int | None:
@@ -746,6 +919,24 @@ class State:
     def _on_FSDJump(self, ev, live):
         self.system = ev
         self.target = None
+        t = _ts(ev)
+        if ev.get("event") == "FSDJump":
+            if self.last_jump_t and 0 < t - self.last_jump_t < 300:
+                self.jump_gaps.append(t - self.last_jump_t)
+            self.last_jump_t = t
+            if ev.get("StarSystem"):
+                self.expl_unsold.add(ev["StarSystem"])
+        if ev.get("event") == "CarrierJump" and self.carrier.get("jump"):
+            self.carrier["system"] = ev.get("StarSystem", self.carrier.get("system"))
+        # control progress at the last visit, to show how much it moved since
+        addr, now_p = ev.get("SystemAddress"), system_progress(ev, self.power)
+        self.sys_prev = None
+        if addr and now_p:
+            prev = self.sys_seen.get(addr)
+            if prev and prev[1] == now_p[0] and t - prev[0] > 600:
+                self.sys_prev = prev
+            if not prev or t - prev[0] > 600:
+                self.sys_seen[addr] = (t, now_p[0], now_p[1])
 
     _on_Location = _on_FSDJump
     _on_CarrierJump = _on_FSDJump
@@ -757,6 +948,7 @@ class State:
         self.route_cleared = True
 
     def _on_Bounty(self, ev, live):
+        self._massacre_kill(ev.get("VictimFaction"))
         self.session_kills += 1
         self.session_cr += int(ev.get("TotalReward", 0))
         self.last_kill = _ts(ev) or self.last_kill
@@ -765,6 +957,7 @@ class State:
             self.bounties[f] = self.bounties.get(f, 0) + int(r.get("Reward", 0))
 
     def _on_FactionKillBond(self, ev, live):
+        self._massacre_kill(ev.get("VictimFaction"))
         self.session_kills += 1
         self.session_cr += int(ev.get("Reward", 0))
         self.last_kill = _ts(ev) or self.last_kill
@@ -786,6 +979,9 @@ class State:
     def _on_Died(self, ev, live):
         self.bounties.clear()
         self.target = None
+        self.bio_unsold.clear()  # samples and exploration data are lost with the ship
+        self.expl_unsold.clear()
+        self.bio_current = None
 
     def _on_ShipTargeted(self, ev, live):
         if not ev.get("TargetLocked"):
@@ -807,6 +1003,7 @@ class State:
 
     def _on_Loadout(self, ev, live):
         self.ship = (ev.get("Ship") or "").lower()
+        self.rebuy = int(ev.get("Rebuy", self.rebuy) or 0)
         self.cargo_cap = ev.get("CargoCapacity", self.cargo_cap) or 0
         self.hull = ev.get("HullHealth", self.hull)
         cap = ev.get("FuelCapacity") or {}
@@ -911,6 +1108,7 @@ class State:
             self._mat(m.get("Name", ""), -m.get("Count", 0), m.get("Name_Localised"))
 
     def _on_MissionCompleted(self, ev, live):
+        self.missions.pop(ev.get("MissionID"), None)
         for m in ev.get("MaterialsReward") or []:
             self._mat(m.get("Name", ""), m.get("Count", 0), m.get("Name_Localised"))
 
@@ -933,6 +1131,254 @@ class State:
 
     def _on_CarrierStats(self, ev, live):
         self.carrier_id = ev.get("CarrierID") or self.carrier_id
+        if ev.get("CarrierType", "FleetCarrier") != "FleetCarrier":
+            return  # a squadron carrier is not the player's own
+        fin = ev.get("Finance") or {}
+        self.carrier.update(id=ev.get("CarrierID"), callsign=ev.get("Callsign") or "",
+                            name=ev.get("Name") or "", fuel=int(ev.get("FuelLevel", 0)),
+                            balance=int(fin.get("CarrierBalance", 0)), t=_ts(ev))
+
+    def _own_carrier(self, ev) -> bool:
+        if ev.get("CarrierType", "FleetCarrier") != "FleetCarrier":
+            return False
+        return not self.carrier.get("id") or ev.get("CarrierID") in (None, self.carrier["id"])
+
+    def _on_CarrierLocation(self, ev, live):
+        if self._own_carrier(ev):
+            self.carrier.setdefault("id", ev.get("CarrierID"))
+            self.carrier["system"] = ev.get("StarSystem", "")
+
+    def _on_CarrierJumpRequest(self, ev, live):
+        if not self._own_carrier(ev):
+            return
+        t = _ts(ev)
+        try:
+            depart = parse_ts(ev["DepartureTime"])
+        except (KeyError, ValueError):
+            depart = t + 15 * 60
+        self.carrier.setdefault("id", ev.get("CarrierID"))
+        self.carrier["jump"] = {"system": ev.get("SystemName", ""), "body": ev.get("Body", ""),
+                                "depart": depart}
+
+    def _on_CarrierJumpCancelled(self, ev, live):
+        if self._own_carrier(ev):
+            self.carrier.pop("jump", None)
+
+    def _on_CarrierDepositFuel(self, ev, live):
+        if self._own_carrier(ev):
+            self.carrier["fuel"] = int(ev.get("Total", self.carrier.get("fuel", 0)))
+
+    def carrier_state(self, now: float | None = None) -> tuple[str, float]:
+        """('jump', seconds to departure) / ('jumping', 0) / ('cooldown', seconds left) /
+        ('ready', 0). A finished jump moves the carrier to its target."""
+        now = now or time.time()
+        j = self.carrier.get("jump")
+        if not j:
+            return "ready", 0.0
+        if now < j["depart"]:
+            return "jump", j["depart"] - now
+        if now < j["depart"] + 60:
+            return "jumping", 0.0
+        self.carrier["system"] = j["system"]
+        left = j["depart"] + 60 + CARRIER_COOLDOWN_S - now
+        if left > 0:
+            return "cooldown", left
+        self.carrier.pop("jump", None)
+        return "ready", 0.0
+
+    # missions
+    def _on_MissionAccepted(self, ev, live):
+        mid = ev.get("MissionID")
+        if not mid:
+            return
+        try:
+            expiry = parse_ts(ev["Expiry"])
+        except (KeyError, ValueError):
+            expiry = 0.0
+        m = {"name": ev.get("LocalisedName") or ev.get("Name") or "", "kind": ev.get("Name") or "",
+             "faction": ev.get("Faction") or "", "expiry": expiry,
+             "reward": int(ev.get("Reward", 0) or 0), "t": _ts(ev)}
+        if "massacre" in m["kind"].lower() and ev.get("KillCount"):
+            m.update(target=ev.get("TargetFaction") or "", kills=int(ev["KillCount"]), done=0)
+        self.missions[mid] = m
+
+    def _mission_gone(self, ev, live):
+        self.missions.pop(ev.get("MissionID"), None)
+
+    _on_MissionFailed = _mission_gone
+    _on_MissionAbandoned = _mission_gone
+
+    def _on_MissionRedirected(self, ev, live):
+        m = self.missions.get(ev.get("MissionID"))
+        if m:
+            m["redirected"] = True
+            if "kills" in m:
+                m["done"] = m["kills"]
+
+    def _on_Missions(self, ev, live):
+        """The game lists the active missions at login: drop all others."""
+        active = {a.get("MissionID") for a in ev.get("Active") or []}
+        for mid in list(self.missions):
+            if mid not in active:
+                del self.missions[mid]
+
+    def _massacre_kill(self, victim: str | None) -> None:
+        """A kill counts for one massacre mission of every giving faction (its oldest)."""
+        if not victim:
+            return
+        seen = set()
+        for m in sorted(self.missions.values(), key=lambda m: m["t"]):
+            if m.get("target") == victim and m["faction"] not in seen and \
+                    m["done"] < m["kills"] and not m.get("redirected"):
+                m["done"] += 1
+                seen.add(m["faction"])
+
+    def active_missions(self) -> list[dict]:
+        now = time.time()
+        return sorted((m for m in self.missions.values() if not m["expiry"] or m["expiry"] > now),
+                      key=lambda m: m["expiry"] or 9e12)
+
+    def massacre_stacks(self) -> list[dict]:
+        """Per target faction: kills left (the largest stack of one giver decides), kills
+        done, missions, givers and reward, the stack with most kills left first."""
+        by: dict[str, dict] = {}
+        for m in self.active_missions():
+            if "kills" not in m:
+                continue
+            st = by.setdefault(m["target"], {"target": m["target"], "givers": {}, "missions": 0,
+                                             "reward": 0})
+            g = st["givers"].setdefault(m["faction"], [0, 0])  # kills needed, done
+            g[0] += m["kills"]
+            g[1] += m["done"]
+            st["missions"] += 1
+            st["reward"] += m["reward"]
+        out = []
+        for st in by.values():
+            need, done = max(st["givers"].values(), key=lambda g: g[0] - g[1])
+            st.update(left=max(need - done, 0), need=need, done=done)
+            out.append(st)
+        return sorted(out, key=lambda st: -st["left"])
+
+    # exobiology and exploration
+    def _on_ScanOrganic(self, ev, live):
+        species = ckey(ev.get("Species"))
+        kind = ev.get("ScanType")
+        cur = self.bio_current
+        if kind == "Log" or not cur or cur["species"] != species:
+            cur = self.bio_current = {
+                "species": species, "label": ev.get("Species_Localised") or species,
+                "genus": ckey(ev.get("Genus")), "n": 0, "pos": [], "body": ev.get("Body")}
+        cur["n"] = {"Log": 1, "Sample": 2, "Analyse": 3}.get(kind, cur["n"] + 1)
+        self.last_bio = _ts(ev)
+        if kind == "Analyse":
+            self.bio_unsold.append({"species": species, "label": cur["label"]})
+            body = self.bio_body_name(ev.get("SystemAddress"), ev.get("Body"))
+            if body:
+                self.bio_done.setdefault(body, set()).add(species)
+
+    def bio_mark(self, status: dict) -> None:
+        """Remember where a sample was taken (live only: the position is in Status.json)."""
+        cur = self.bio_current
+        if cur and status.get("Latitude") is not None and cur["n"] < 3:
+            cur["pos"].append((status["Latitude"], status["Longitude"]))
+            cur["radius"] = status.get("PlanetRadius") or cur.get("radius")
+
+    def bio_body_name(self, addr, body_id) -> str | None:
+        for name, b in self.bio_bodies.items():
+            if b.get("addr") == addr and b.get("id") == body_id:
+                return name
+        return None
+
+    def _on_SAASignalsFound(self, ev, live):
+        n = sum(int(x.get("Count", 0)) for x in ev.get("Signals") or []
+                if "Biological" in (x.get("Type") or ""))
+        name = ev.get("BodyName")
+        if not name or (not n and name not in self.bio_bodies):
+            return
+        b = self.bio_bodies.setdefault(name, {})
+        b.update(count=n, addr=ev.get("SystemAddress"), id=ev.get("BodyID"))
+        gen = [g.get("Genus_Localised") or ckey(g.get("Genus")) for g in ev.get("Genuses") or []]
+        if gen:
+            b["genuses"] = gen
+        while len(self.bio_bodies) > 200:
+            self.bio_bodies.pop(next(iter(self.bio_bodies)))
+
+    _on_FSSBodySignals = _on_SAASignalsFound
+
+    def _on_SellOrganicData(self, ev, live):
+        for x in ev.get("BioData") or []:
+            sp = ckey(x.get("Species"))
+            if x.get("Value"):
+                self.bio_values[sp] = int(x["Value"])
+            for i, u in enumerate(self.bio_unsold):
+                if u["species"] == sp:
+                    del self.bio_unsold[i]
+                    break
+
+    def _on_MultiSellExplorationData(self, ev, live):
+        names = [d.get("SystemName") for d in ev.get("Discovered") or []]
+        names += ev.get("Systems") or []  # SellExplorationData
+        if names:
+            self.expl_learn[0] += int(ev.get("TotalEarnings", 0) or 0)
+            self.expl_learn[1] += len(names)
+        for n in names:
+            self.expl_unsold.discard(n)
+
+    _on_SellExplorationData = _on_MultiSellExplorationData
+
+    def bio_unsold_value(self) -> tuple[int, int]:
+        """(credits of the unsold samples with a known value, samples without one)"""
+        known = [self.bio_values.get(u["species"]) for u in self.bio_unsold]
+        return sum(v for v in known if v), sum(1 for v in known if not v)
+
+    def expl_estimate(self) -> int | None:
+        cr, n = self.expl_learn
+        return int(cr / n * len(self.expl_unsold)) if n >= 5 else None
+
+    # pilot ranks
+    def _on_Rank(self, ev, live):
+        self.pilot.update({k: int(v) for k, v in ev.items() if k in PILOT_RANKS})
+
+    def _on_Progress(self, ev, live):
+        self.pilot_progress.update({k: int(v) for k, v in ev.items() if k in PILOT_RANKS})
+
+    def _on_Promotion(self, ev, live):
+        for k, v in ev.items():
+            if k in PILOT_RANKS:
+                self.pilot[k] = int(v)
+                self.pilot_progress[k] = 0
+        self.last_promotion = _ts(ev)
+
+    # merits by activity
+    def activity(self, since: float) -> list[tuple[str, int, float | None]]:
+        """(activity, merits, merits per hour or None) since a time, most merits first.
+        The time since the previous merit gain counts for the activity of the later one (a
+        delivery is paid after the haul); a gap over 30 min is a break and counts 5 min. A
+        rate needs at least 10 minutes of an activity."""
+        merits: dict[str, int] = {}
+        secs: dict[str, float] = {}
+        prev = None
+        for t, act, g in self.act_gains:
+            if t < since:
+                continue
+            merits[act] = merits.get(act, 0) + g
+            gap = t - prev if prev is not None else 0
+            secs[act] = secs.get(act, 0.0) + (gap if 0 < gap <= 1800 else 300.0)
+            prev = t
+        return sorted(((a, m, m * 3600 / secs[a] if secs[a] >= 600 else None)
+                       for a, m in merits.items()), key=lambda x: -x[1])
+
+    def merits_per_ton(self) -> float | None:
+        m = sum(g for g, _n in self.pp_mt)
+        n = sum(n for _g, n in self.pp_mt)
+        return m / n if n else None
+
+    def jump_time(self) -> float | None:
+        """Typical seconds per jump on a route (median of the recent ones)."""
+        if len(self.jump_gaps) < 3:
+            return None
+        g = sorted(self.jump_gaps)
+        return g[len(g) // 2]
 
     def _on_ColonisationConstructionDepot(self, ev, live):
         mid = ev.get("MarketID")
@@ -1112,6 +1558,8 @@ class State:
         keep_from = min(last_tick(), time.time() - HISTORY_H * 3600)
         while self.gains and self.gains[0][0] < keep_from:
             self.gains.popleft()
+        while self.act_gains and self.act_gains[0][0] < keep_from:
+            self.act_gains.popleft()
 
     def rate_per_hour(self) -> float:
         self._prune()
@@ -1273,6 +1721,8 @@ class JournalReader:
         except ValueError:
             return
         self.state.apply(ev, live)
+        if live and ev.get("event") == "ScanOrganic":
+            self.state.bio_mark(self.status)
 
     def route_left(self) -> list[dict]:
         """Route entries still ahead of the current system."""
@@ -1331,6 +1781,46 @@ def text_summary(state: State, reader: JournalReader) -> list[str]:
                    f"({'your journal' if measured else 'formula'}), aboard "
                    + (", ".join(f"{n} {lab}" for lab, n in aboard) or "none")
                    + f"; session +{state.pp_collected} collected, {state.pp_delivered} delivered")
+    acts = state.activity(last_tick())
+    if acts:
+        out.append("merits by activity this week: " + ", ".join(
+            f"{ACTIVITY_NAMES[a].lower()} {fmt(m)}" + (f" ({fmt(r)}/h)" if r else "")
+            for a, m, r in acts))
+    mpt = state.merits_per_ton()
+    if mpt:
+        out.append(f"powerplay deliveries: {mpt:.1f} merits per ton ({len(state.pp_mt)} deliveries)")
+    ms = state.active_missions()
+    if ms:
+        line = f"missions: {len(ms)} active"
+        for st in state.massacre_stacks():
+            line += (f"; massacre {st['target']}: {st['left']} kills left "
+                     f"({st['missions']} missions, {fmt_cr(st['reward'])} CR)")
+        out.append(line)
+    bal = reader.status.get("Balance")
+    if state.rebuy:
+        out.append(f"rebuy {fmt(state.rebuy)} CR" + (
+            f", balance {fmt(bal)} CR" + (" - CANNOT AFFORD REBUY" if bal < state.rebuy else "")
+            if bal is not None else ""))
+    if state.bio_unsold or state.expl_unsold:
+        val, unknown = state.bio_unsold_value()
+        est = state.expl_estimate()
+        out.append(f"unsold: {len(state.bio_unsold)} organic samples ({fmt_cr(val)} CR known"
+                   + (f", {unknown} without a known value" if unknown else "") + "), "
+                   f"exploration data of {len(state.expl_unsold)} systems"
+                   + (f" (about {fmt_cr(est)} CR)" if est is not None else ""))
+    if state.carrier.get("callsign"):
+        c = state.carrier
+        kind, left = state.carrier_state()
+        out.append(f"carrier {c['callsign']}: {c.get('fuel', 0)} t tritium, balance "
+                   f"{fmt_cr(c.get('balance', 0))} CR, at {c.get('system') or '?'}, {kind}"
+                   + (f" {fmt_left(left)}" if left else ""))
+    jt = state.jump_time()
+    if jt:
+        out.append(f"route: {jt:.0f} s per jump")
+    if state.pilot:
+        out.append("pilot ranks: " + ", ".join(
+            f"{k.lower()} {PILOT_RANKS[k][min(v, len(PILOT_RANKS[k]) - 1)]}"
+            f" {state.pilot_progress.get(k, 0)}%" for k, v in state.pilot.items()))
     out.append(f"unpaid bounties {fmt(state.unpaid())} CR, session kills {state.session_kills},"
                f" hull {state.hull * 100:.0f}%")
     crank = COMBAT_RANKS[state.crew_rank] if state.crew_rank is not None else "?"
@@ -1847,7 +2337,7 @@ def journal_stats(folder: Path) -> dict[str, dict]:
     """Per commander: merits/kills/credits/minutes per day and one entry per game session."""
     out: dict[str, dict] = {}
     want = {"Commander", "LoadGame", "PowerplayMerits", "Bounty", "FactionKillBond",
-            "ColonisationContribution", "MarketSell", "MiningRefined"}
+            "ColonisationContribution", "MarketSell", "MiningRefined"} | set(ACTIVITY_EVENTS)
     zero = {"merits": 0, "kills": 0, "credits": 0, "minutes": 0, "delivered": 0, "trade": 0,
             "mined": 0}
     files = sorted(glob.glob(str(folder / "Journal.*.log")), key=os.path.getmtime)
@@ -1857,6 +2347,8 @@ def journal_stats(folder: Path) -> dict[str, dict]:
         day = datetime.fromtimestamp(sess["start"]).strftime("%Y-%m-%d")
         c["days"].setdefault(day, dict(zero))["minutes"] += (sess["end"] - sess["start"]) / 60
 
+    last_act: tuple[float, str] | None = None
+    last_gain: dict[str, float] = {}  # per commander: time of the previous merit gain
     for f in files:
         cmdr: str | None = None
         sess: dict | None = None
@@ -1870,6 +2362,12 @@ def journal_stats(folder: Path) -> dict[str, dict]:
                 except ValueError:
                     continue
                 name, t = ev["event"], _ts(ev)
+                if name in ACTIVITY_EVENTS:
+                    last_act = (t, ACTIVITY_EVENTS[name])
+                    if name not in want - set(ACTIVITY_EVENTS) and \
+                            name not in ("Bounty", "FactionKillBond", "MarketSell",
+                                         "MiningRefined"):
+                        continue
                 if name == "Commander":
                     cmdr = ev.get("Name") or cmdr
                     continue
@@ -1901,6 +2399,14 @@ def journal_stats(folder: Path) -> dict[str, dict]:
                 if name == "PowerplayMerits":
                     gain = max(int(ev.get("MeritsGained", 0)), 0)
                     d["merits"] += gain
+                    if gain:  # see State.activity for how time and activity are assigned
+                        act = last_act[1] if last_act and 0 <= t - last_act[0] <= MERIT_LINK_S \
+                            else "other"
+                        gap = t - last_gain.get(cmdr or "?", 0.0)
+                        last_gain[cmdr or "?"] = t
+                        a = d.setdefault("act", {}).setdefault(act, [0, 0.0])
+                        a[0] += gain
+                        a[1] += gap if 0 < gap <= 1800 else 300.0
                     if sess:
                         sess["merits"] += gain
                 else:
@@ -2628,7 +3134,8 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
     base_heights = {"rank": 96, "week": 68, "system": 68, "combat": 66, "target": 66,
                     "fighter": 44, "materials": 66, "route": 50,
                     "construction": 140, "trade": 96, "mining": 96,
-                    "ppcargo": 74}
+                    "ppcargo": 74, "activity": 62, "missions": 66, "explore": 84,
+                    "carrier": 62, "pilot": 64}
     demo_target = {"Ship": "python", "Ship_Localised": "Python", "PilotName_Localised": "Demo Pirate",
                    "PilotRank": "Deadly", "LegalStatus": "Wanted", "Bounty": 246200,
                    "ShieldHealth": 42.0, "HullHealth": 88.0}
@@ -2861,13 +3368,31 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
                     # only show what matters right now
                     if name == "combat" and not (
                             flags & (FLAG_HARDPOINTS | FLAG_DANGER) or now - state.last_kill < 900
-                            or state.active_alerts() or state.unpaid() >= self._limit()):
+                            or state.active_alerts() or state.unpaid() >= self._limit()
+                            or self._no_rebuy()):
                         continue
                     if name == "materials" and now - state.last_mat > 600:
                         continue
                     if name == "fighter" and state.fighter in ("READY", "DOCKED"):
                         continue
+                    if name == "activity" and not state.activity(self._act_since()):
+                        continue
+                    if name == "explore" and not self._explore_relevant(now):
+                        continue
+                    if name == "carrier" and not self._carrier_relevant(now):
+                        continue
+                    if name == "pilot" and not (now - state.loaded_at < 120
+                                                or now - state.last_promotion < 600):
+                        continue
+                if name == "combat" and self._no_rebuy() and name not in out:
+                    pass  # never hidden while the rebuy is not covered (see below)
                 if name == "target" and not state.target:
+                    continue
+                if name == "missions" and not state.active_missions():
+                    continue
+                if name == "carrier" and not state.carrier.get("callsign"):
+                    continue
+                if name == "pilot" and not state.pilot:
                     continue
                 if name == "route" and not reader.route_left():
                     continue
@@ -2875,6 +3400,34 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
                     continue
                 out.append(name)
             return out or ["rank"]
+
+        def _no_rebuy(self) -> int:
+            """Credits missing for the rebuy (0 when covered or unknown)."""
+            bal = reader.status.get("Balance")
+            if bal is None or not state.rebuy:
+                return 0
+            return max(state.rebuy - int(bal), 0)
+
+        def _act_since(self) -> float:
+            """Merits by activity: this session, or this week when the session has none."""
+            t0 = state.session_t0 or 0
+            return t0 if state.activity(t0) else last_tick()
+
+        def _body_bio(self) -> tuple[str, dict] | None:
+            name = reader.status.get("BodyName")
+            b = state.bio_bodies.get(name) if name else None
+            return (name, b) if b and b.get("count") else None
+
+        def _explore_relevant(self, now: float) -> bool:
+            return bool(now - state.last_bio < 1800 or self._body_bio())
+
+        def _carrier_relevant(self, now: float) -> bool:
+            c = state.carrier
+            if not c.get("callsign"):
+                return False
+            docked = state.station and state.station.get("MarketID") == c.get("id")
+            return bool(state.carrier_state(now)[0] != "ready" or docked
+                        or now - c.get("t", 0) < 600)
 
         def _construction_relevant(self, flags: int, now: float) -> bool:
             d = state.depot()
@@ -3161,6 +3714,15 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
                 seen = "?"
             self.text(p, 12 * s, bar_y + bh + 3 * s, note, 7, orange)
             self.text(p, w - 12 * s, bar_y + bh + 3 * s, f"AS OF {seen}", 7, dim, "r")
+            now_p, prev = system_progress(ev, mine), state.sys_prev
+            d = now_p[1] - prev[2] if now_p and prev and prev[1] == now_p[0] else 0.0
+            if abs(d) >= 0.0005:
+                good = d >= 0 if (now_p[0] == "acq" or ev.get("ControllingPower") == mine) \
+                    else d <= 0
+                age = fmt_age(parse_ts(ev["timestamp"]) - prev[0]) if "timestamp" in ev else "?"
+                self.text(p, 82 * s, top + 19 * s,
+                          f"{'▲' if d >= 0 else '▼'} {abs(d) * 100:.1f}% SINCE {age}", 7,
+                          green if good and d else (red if d else dim))
 
         def draw_combat(self, p, top) -> None:
             s, w = self.s, self.w
@@ -3182,6 +3744,9 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             self.text(p, w - 12 * s, top + 15 * s, str(state.session_kills), 13, orange, "r", True)
             self.text(p, w - 12 * s, top + 34 * s, "KILLS THIS SESSION", 7, dim, "r")
             warn = [t for bit, t in WARNINGS if flags & bit] + state.active_alerts()
+            short = self._no_rebuy()
+            if short:
+                warn.insert(0, f"NO REBUY · {fmt_cr(short)} CR MISSING")
             y = top + 46 * s
             if warn:
                 self.text(p, w / 2, y, "⚠ " + " · ".join(dict.fromkeys(warn)), 8, red, "c", True)
@@ -3274,7 +3839,9 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             s, w = self.s, self.w
             left = self._route_left()
             dest = (left[-1].get("StarSystem") or "?").upper() if left else "—"
-            self.header(p, top, "ROUTE", f"{len(left)} JUMP{'S' if len(left) != 1 else ''}")
+            jt = state.jump_time()
+            eta = f" · ETA {fmt_eta(len(left) * jt / 3600).upper()}" if jt and left else ""
+            self.header(p, top, "ROUTE", f"{len(left)} JUMP{'S' if len(left) != 1 else ''}{eta}")
             self.text(p, 12 * s, top + 15 * s, dest[:22], 10, orange, bold=True)
             fuel = (reader.status.get("Fuel") or {}).get("FuelMain")
             if fuel is not None:
@@ -3431,6 +3998,163 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
             self.text(p, 12 * s, top + 47 * s,
                       f"SESSION  +{fmt(state.pp_collected)} COLLECTED · "
                       f"{fmt(state.pp_delivered)} DELIVERED", 7, orange)
+            mpt = state.merits_per_ton() or (6.3 if self.preview else None)
+            if mpt:
+                self.text(p, w - 12 * s, top + 47 * s, f"{mpt:.1f} MERITS/T", 7, dim, "r")
+
+        def draw_activity(self, p, top) -> None:
+            s, w = self.s, self.w
+            since = self._act_since()
+            rows = state.activity(since)
+            if self.preview and not rows:
+                rows = [("combat", 11800, 2950.0), ("delivery", 6200, 9400.0),
+                        ("trade", 900, None)]
+            week = since == last_tick() and not (state.session_t0 and since == state.session_t0)
+            self.header(p, top, "MERITS BY ACTIVITY", "THIS WEEK" if week else "THIS SESSION")
+            if not rows:
+                self.text(p, 12 * s, top + 18 * s, "NO MERITS YET", 8, dim)
+                return
+            total = sum(m for _a, m, _r in rows) or 1
+            best = max((r for _a, _m, r in rows if r), default=None)
+            y = top + 15 * s
+            bx0, bx1 = 96 * s, w * 0.52
+            for act, m, rate in rows[:3]:
+                self.text(p, 12 * s, y, ACTIVITY_NAMES[act].upper(), 8,
+                          orange_hi if rate and rate == best else orange, bold=rate == best)
+                p.setPen(Qt.NoPen)
+                p.setBrush(bar_bg)
+                p.drawRect(QRectF(bx0, y + 4 * s, bx1 - bx0, 6 * s))
+                p.setBrush(orange)
+                p.drawRect(QRectF(bx0, y + 4 * s, (bx1 - bx0) * m / total, 6 * s))
+                self.text(p, w - 12 * s, y, f"{fmt(m)}" + (f" · ≈{fmt(rate)}/H" if rate else ""),
+                          8, orange, "r")
+                y += 13 * s
+
+        def draw_missions(self, p, top) -> None:
+            s, w = self.s, self.w
+            ms = state.active_missions()
+            stacks = state.massacre_stacks()
+            if self.preview and not ms:
+                now = time.time()
+                ms = [{"name": "Massacre: Pirates", "expiry": now + 5 * 3600, "reward": 0}]
+                stacks = [{"target": "Demo Pirates", "left": 24, "need": 40, "done": 16,
+                           "missions": 6, "givers": {"A": 0, "B": 0, "C": 0},
+                           "reward": 48_000_000}]
+            self.header(p, top, "MISSIONS", f"{len(ms)} ACTIVE")
+            y = top + 15 * s
+            if stacks:
+                st = stacks[0]
+                self.text(p, 12 * s, y, f"{st['left']} KILLS LEFT" if st["left"] else
+                          "✓ HAND IN", 13, green if not st["left"] else orange, bold=True)
+                self.text(p, w - 12 * s, y + 4 * s, (st["target"].upper()[:17] + "…" if len(st["target"]) > 18
+                                                   else st["target"].upper()), 8, red, "r", True)
+                g = len(st["givers"])
+                self.text(p, 12 * s, top + 34 * s,
+                          f"{st['done']}/{st['need']} KILLS · {st['missions']} MISSIONS · {g} "
+                          f"FACTION{'S' if g != 1 else ''} · {fmt_cr(st['reward'])} CR", 7, dim)
+                y = top + 47 * s
+                rest = ms[:1]
+            else:
+                rest = ms[:4]
+            now = time.time()
+            for m in rest:
+                left = m["expiry"] - now if m["expiry"] else None
+                self.text(p, 12 * s, y, ("NEXT: " if stacks else "") + m["name"][:34], 7, orange)
+                if left is not None:
+                    self.text(p, w - 12 * s, y, fmt_left(left), 7,
+                              red if left < 3600 else dim, "r", left < 3600)
+                y += 11 * s
+
+        def draw_explore(self, p, top) -> None:
+            s, w = self.s, self.w
+            cur = state.bio_current
+            if self.preview and not cur:
+                cur = {"species": "x", "label": "Bacterium Vesicula",
+                       "genus": "codex_ent_bacterial_genus", "n": 2, "pos": []}
+            body = self._body_bio()
+            right = f"{body[1]['count']} BIO SIGNALS" if body else ""
+            self.header(p, top, "EXOBIOLOGY", right)
+            y = top + 15 * s
+            if cur:
+                rng = GENUS_RANGE.get(cur["genus"], 100)
+                n = cur["n"]
+                self.text(p, 12 * s, y, cur["label"].upper()[:24], 10, orange, bold=True)
+                self.text(p, w - 12 * s, y + 2 * s, "●" * n + "○" * (3 - n) + f" {n}/3", 9,
+                          green if n >= 3 else orange, "r", True)
+                st = reader.status
+                lat, radius = st.get("Latitude"), st.get("PlanetRadius") or cur.get("radius")
+                if n >= 3:
+                    txt, col = "✓ ANALYSED", green
+                elif cur["pos"] and lat is not None and radius:
+                    d = min(surface_distance(q, (lat, st.get("Longitude", 0.0)), radius)
+                            for q in cur["pos"])
+                    txt, col = ((f"✓ {d:.0f} M AWAY · TAKE THE NEXT SAMPLE", green) if d >= rng
+                                else (f"MOVE ON · {d:.0f} / {rng} M", red))
+                else:
+                    txt, col = f"NEXT SAMPLE {rng} M FROM THE LAST", dim
+                self.text(p, 12 * s, top + 31 * s, txt, 7, col, bold=col != dim)
+            else:
+                self.text(p, 12 * s, y, "NO SAMPLE IN PROGRESS", 9, dim, bold=True)
+            if body:
+                done = len(state.bio_done.get(body[0], ()))
+                gen = ", ".join(body[1].get("genuses", []))
+                self.text(p, 12 * s, top + 44 * s,
+                          f"{body[0].upper()[-14:]}: {done}/{body[1]['count']} DONE"
+                          + (f" · {gen.upper()}" if gen else ""), 7, orange)
+            val, unknown = state.bio_unsold_value()
+            nb = len(state.bio_unsold)
+            est = state.expl_estimate()
+            ns = len(state.expl_unsold)
+            self.text(p, 12 * s, top + 57 * s,
+                      f"UNSOLD  BIO {nb}" + (f" · {fmt_cr(val)} CR" if val else "")
+                      + (f" (+{unknown} ?)" if unknown else "")
+                      + f"  ·  DATA {ns} SYSTEM{'S' if ns != 1 else ''}"
+                      + (f" ≈ {fmt_cr(est)} CR" if est else ""), 7, dim)
+
+        def draw_carrier(self, p, top) -> None:
+            s, w = self.s, self.w
+            c = state.carrier
+            if self.preview and not c.get("callsign"):
+                c = {"callsign": "DEM-01", "fuel": 742, "balance": 1_250_000_000,
+                     "system": "Wolf 406", "t": time.time()}
+            kind, left = state.carrier_state() if c is state.carrier else ("ready", 0)
+            status = {"jump": f"JUMP IN {fmt_left(left)}", "jumping": "JUMPING",
+                      "cooldown": f"COOLDOWN ≈{fmt_left(left)}", "ready": "READY"}[kind]
+            self.header(p, top, f"CARRIER · {c.get('callsign', '')}", status,
+                        orange_hi if kind != "ready" else green)
+            fuel = c.get("fuel", 0)
+            self.text(p, 12 * s, top + 15 * s, f"{fuel} T TRITIUM", 13,
+                      red if fuel < 150 else orange, bold=True)
+            self.text(p, w - 12 * s, top + 19 * s, f"{fmt_cr(c.get('balance', 0))} CR", 8,
+                      orange, "r", True)
+            j = c.get("jump")
+            where = (f"→ {j['system'].upper()[:26]}" if j and kind in ("jump", "jumping")
+                     else f"AT {(c.get('system') or '?').upper()[:26]}")
+            self.text(p, 12 * s, top + 34 * s, where, 7, orange)
+            if c.get("t"):
+                seen = datetime.fromtimestamp(c["t"]).strftime("%d.%m %H:%M")
+                self.text(p, w - 12 * s, top + 34 * s, f"BALANCE AS OF {seen}", 6, dim, "r")
+
+        def draw_pilot(self, p, top) -> None:
+            s, w = self.s, self.w
+            ranks, prog = state.pilot, state.pilot_progress
+            if self.preview and not ranks:
+                ranks = {"Combat": 7, "Trade": 8, "Explore": 6, "Soldier": 2,
+                         "Exobiologist": 3, "Federation": 4, "Empire": 7}
+                prog = {k: 40 for k in ranks}
+            self.header(p, top, "PILOT RANKS", "PROGRESS AS OF LOGIN")
+            keys = [k for k in PILOT_LABELS if k in ranks]
+            colw = (w - 24 * s) / 2
+            for i, k in enumerate(keys):
+                x = 12 * s + (i % 2) * colw
+                y = top + 15 * s + (i // 2) * 11 * s
+                names = PILOT_RANKS[k]
+                name = names[min(ranks[k], len(names) - 1)]
+                pct = prog.get(k, 0)
+                self.text(p, x, y, PILOT_LABELS[k], 6, dim)
+                self.text(p, x + 40 * s, y, name.upper()[:16], 7, orange)
+                self.text(p, x + colw - 14 * s, y, f"{pct}%", 7,
+                          green if pct >= 100 else dim, "r")
 
         def draw_mining(self, p, top) -> None:
             s, w = self.s, self.w
@@ -4045,7 +4769,7 @@ def make_stats_window(folder: Path):
             super().__init__()
             self.setWindowTitle(tr("MeritHUD – Statistics"))
             self.setStyleSheet(STYLE)
-            self.resize(760, 640)
+            self.resize(760, 820)
             self.cmdr = QComboBox()
             cmdrs = sorted(data, key=lambda c: -sum(d["merits"] for d in data[c]["days"].values()))
             for c in cmdrs:
@@ -4074,6 +4798,13 @@ def make_stats_window(folder: Path):
                 self.cards.addWidget(cap, (i // 3) * 2 + 1, i % 3)
                 self.card_labels.append((val, cap))
             self.chart = BarChart()
+            self.act_table = QTableWidget(0, 4)
+            self.act_table.setHorizontalHeaderLabels([tr(x) for x in (
+                "Activity", "Merits", "Share", "≈ Merits / h")])
+            self.act_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+            self.act_table.verticalHeader().setVisible(False)
+            self.act_table.setEditTriggers(QTableWidget.NoEditTriggers)
+            self.act_table.setMaximumHeight(170)
             self.table = QTableWidget(0, 8)
             self.table.setHorizontalHeaderLabels([tr(x) for x in (
                 "Session", "Duration", "Merits", "Kills", "Credits", "Merits / h", "Delivered",
@@ -4085,6 +4816,12 @@ def make_stats_window(folder: Path):
             lay.addLayout(top)
             lay.addLayout(self.cards)
             lay.addWidget(self.chart, 1)
+            act_head = QLabel(tr("Merits by activity in this period"))
+            act_head.setToolTip(tr("The activity is the game event right before each merit "
+                                   "gain; merits per hour count the time since the previous "
+                                   "gain (breaks over 30 min count 5 min)."))
+            lay.addWidget(act_head)
+            lay.addWidget(self.act_table)
             lay.addWidget(QLabel(tr("Recent sessions")))
             lay.addWidget(self.table, 1)
             for cb in (self.cmdr, self.period, self.metric_box):
@@ -4127,6 +4864,23 @@ def make_stats_window(folder: Path):
             for (val, cap), (v, label) in zip(self.card_labels, cards):
                 val.setText(v)
                 cap.setText(label)
+            acts: dict[str, list] = {}
+            for v in sel:
+                for a, (m, secs) in v.get("act", {}).items():
+                    x = acts.setdefault(a, [0, 0.0])
+                    x[0] += m
+                    x[1] += secs
+            total = sum(x[0] for x in acts.values()) or 1
+            rows = sorted(acts.items(), key=lambda kv: -kv[1][0])
+            self.act_table.setRowCount(len(rows))
+            for r, (a, (m, secs)) in enumerate(rows):
+                vals = [tr(ACTIVITY_NAMES.get(a, a)), fmt(m), f"{m * 100 / total:.0f}%",
+                        fmt(m * 3600 / secs) if secs >= 600 else "–"]
+                for col, v in enumerate(vals):
+                    it = QTableWidgetItem(v)
+                    if col:
+                        it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    self.act_table.setItem(r, col, it)
             # sessions table, newest first
             sess = [x for x in reversed(c["sessions"]) if x["end"] - x["start"] > 60][:50]
             self.table.setRowCount(len(sess))

@@ -21,6 +21,8 @@ for the Steam overlay or a phone.
 
 ![construction, trade, mining and Powerplay cargo sections](docs/modes.png)
 
+![merits by activity, missions, exobiology, carrier, pilot ranks and route sections](docs/sections-more.png)
+
 *Screenshots use a generated demo journal (`python3 tools/make_screenshots.py`).*
 
 ## Download
@@ -55,16 +57,21 @@ All sections are optional, and you choose their order (see below):
 |---|---|
 | `rank` | Powerplay rank, progress bar to the next rank, merits, merits still needed, ETA |
 | `week` | Merits since the weekly tick, countdown to the next tick, merits per hour for the last 8 h |
-| `system` | Powerplay status of the current system: acquisition progress against the strongest rival, or state/control progress/reinforcement/undermining for controlled systems |
-| `combat` | Unpaid bounties (all factions, since your last payout), kills this session, shields, hull, pips; red warnings for overheating, interdiction, danger, silent running, low fuel, under attack |
+| `system` | Powerplay status of the current system: acquisition progress against the strongest rival, or state/control progress/reinforcement/undermining for controlled systems; how much it moved since your last visit (▲/▼, green when it helps your power) |
+| `combat` | Unpaid bounties (all factions, since your last payout), kills this session, shields, hull, pips; red warnings for overheating, interdiction, danger, silent running, low fuel, under attack; **NO REBUY** when your credits do not cover the rebuy of your ship (the section then stays visible) |
 | `target` | Locked target: ship, pilot, combat rank, wanted status, bounty, shield/hull (only while a target is locked) |
 | `fighter` | Fighter status (ready, deployed, docked, destroyed), crew name and rank, fighter hull, losses |
 | `materials` | Materials collected this session, the last ones with count/storage limit, how many are full |
-| `route` | Plotted route: jumps left, destination, fuel %, next star and whether it is scoopable (only while a route is plotted) |
+| `route` | Plotted route: jumps left, ETA from your own time per jump, destination, fuel %, next star and whether it is scoopable (only while a route is plotted) |
 | `construction` | Colonisation site you worked on last: progress, tonnes missing, trips at your cargo capacity, the missing commodities with what is aboard, on your carrier or for sale where you are docked; tonnes delivered per hour |
 | `trade` | Trade profit and CR/h this session, cargo with average purchase price, sell price and margin at the station you are docked at |
 | `mining` | Refined tonnes and t/h, last prospector result (materials, content, motherlode), cracked asteroids, limpets |
-| `ppcargo` | Powerplay goods: how many units one pickup gives at your rank, the next step, units aboard, pickups to fill the hold, collected/delivered this session ([how it is calculated](#powerplay-goods-per-pickup)) |
+| `ppcargo` | Powerplay goods: how many units one pickup gives at your rank, the next step, units aboard, pickups to fill the hold, collected/delivered this session, merits per ton delivered ([how it is calculated](#powerplay-goods-per-pickup)) |
+| `activity` | Merits by activity this session (this week before the first merit): combat, deliveries, trade, mining, salvage, exploration, on foot, missions; share and ≈ merits per hour of each, the best rate highlighted ([how](#merits-by-activity)) |
+| `missions` | Active missions with time left; for massacre stacks the kills still needed (the biggest stack of one faction decides), kills done, missions, factions and reward (only while missions are active) |
+| `explore` | Exobiology: species being sampled, samples 1–3, distance to the last sample against the distance its genus needs (green when far enough), bio signals and genera of the body you are at, unsold samples (value from your own earlier sales) and unsold exploration data (≈ value from your earlier sales) |
+| `carrier` | Your fleet carrier: tritium, balance, location, jump countdown, jump, ≈ cooldown (only with a carrier of your own) |
+| `pilot` | Pilot ranks and progress: combat, trade, exploration, mercenary, exobiology, Federation and Empire navy (progress as the game reports it at login) |
 
 Rank thresholds: 2,000 / 5,000 / 9,000 / 15,000 for ranks 2–5, then 8,000 more per rank
 (checked against the journal). The weekly tick is assumed to be Thursday 07:00 UTC; change it
@@ -244,10 +251,11 @@ A mode decides which sections the HUD shows:
 | Mode | Sections |
 |---|---|
 | **My sections** (default) | The ones ticked in Settings → Sections, in your order |
-| **Powerplay** | rank, week, system, combat, target, route |
-| **Architect** | construction, route |
+| **Powerplay** | rank, week, activity, system, ppcargo, combat, missions, target, route |
+| **Architect** | construction, route, carrier |
 | **Trading** | trade, route |
 | **Mining** | mining, route |
+| **Exploration** | explore, route, carrier |
 
 Switch modes in the launcher, the tray menu, Settings → Modes, with `--mode architect`, or in
 the game with **Ctrl+Shift+M**, which steps to the next mode (change it with `--mode-hotkey`).
@@ -296,6 +304,19 @@ itself stays English, like the game's own abbreviations.
 If several commanders play on one PC (or you have more than one account), MeritHUD keeps each
 commander's values apart, the **merit goal is saved per commander**, and the statistics have a
 commander selector.
+
+## Merits by activity
+
+The journal says how many merits you got, not for what. MeritHUD takes the game event right
+before each merit gain (at most 20 seconds earlier) as its cause: a bounty, a Powerplay
+delivery, a market sale, a refined fragment, a salvage hand-in, sold exploration data, a hacked
+holoscreen, a finished mission. In the journals of two commanders this explains about 90 % of
+all merits; the rest counts as "other".
+
+Merits per hour count the time since the previous merit gain for the activity of the new one
+(a delivery is paid after the haul); a gap over 30 minutes is a break and counts 5 minutes.
+The rate is an estimate (≈), good for comparing activities. The statistics window shows the
+same split for any period.
 
 ## Powerplay goods per pickup
 

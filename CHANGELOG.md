@@ -2,9 +2,23 @@
 
 All notable changes to MeritHUD. Versions follow [semantic versioning](https://semver.org/).
 
-## [1.6.2] – 2026-12-22
+## [1.7.0] – 2026-12-23
 
 ### Added
+- `activity` section and a table in the statistics window: merits by activity (combat,
+  deliveries, trade, mining, salvage, exploration, on foot, missions) with share and ≈ merits
+  per hour, from the game event right before each merit gain.
+- `missions` section: active missions with time left; massacre stacks with kills left per
+  target faction, counted from your bounties and combat bonds.
+- `explore` section and an Exploration mode: exobiology samples, distance to the last sample
+  against the distance the genus needs, bio signals of the body, unsold samples and data with
+  values learned from your own sales.
+- `carrier` section: own fleet carrier with tritium, balance, location, jump countdown and
+  ≈ cooldown.
+- `pilot` section: pilot ranks and progress.
+- Combat: "NO REBUY" warning when your credits do not cover the rebuy.
+- System: how much the control or acquisition progress moved since your last visit.
+- Route: ETA from your own time per jump. Powerplay cargo: merits per ton delivered.
 - Browser view: a "Keep screen on" button for phones and tablets. It uses the browser's wake
   lock where allowed (secure pages) and otherwise a silent, invisible looping video, because
   browsers refuse the wake lock on `http://<LAN address>`. The choice is remembered.
