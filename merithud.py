@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-__version__ = "1.7.0"  # the release build replaces this with the git tag
+__version__ = "1.7.1"  # the release build replaces this with the git tag
 REPO = "flosolcher/merit-hud"
 PRICES = None  # Prices(), created when online lookups are on
 POLL_MS = 1000

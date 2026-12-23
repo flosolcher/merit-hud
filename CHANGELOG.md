@@ -2,6 +2,15 @@
 
 All notable changes to MeritHUD. Versions follow [semantic versioning](https://semver.org/).
 
+## [1.7.1] – 2026-12-23
+
+### Fixed
+- Linux: the app menu showed a generic gear instead of the MeritHUD icon when an older
+  icon cache in `~/.local/share/icons/hicolor` hid it; the menu entry now names the icon file.
+- Linux: docks and Alt+Tab showed a generic icon for the MeritHUD windows (app id "python3");
+  MeritHUD now reports the app id `merithud`. Menu and autostart entries of older versions are
+  updated at the next start.
+
 ## [1.7.0] – 2026-12-23
 
 ### Added
