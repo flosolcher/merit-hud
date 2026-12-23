@@ -2,6 +2,15 @@
 
 All notable changes to MeritHUD. Versions follow [semantic versioning](https://semver.org/).
 
+## [1.7.2] – 2026-12-23
+
+### Fixed
+- Windows (German and other non-English systems): the launcher crashed at start with
+  "'NoneType' object has no attribute 'lower'" while Elite was not running. The answer of
+  `tasklist` ("keine Aufgaben … ausgeführt") could not be decoded; it is now read leniently.
+- One-off runs (`--once`, `--screenshot`) no longer save their command-line options, so a test
+  with `--journal-dir` cannot move the HUD to another journal folder.
+
 ## [1.7.1] – 2026-12-23
 
 ### Fixed

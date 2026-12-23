@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-__version__ = "1.7.1"  # the release build replaces this with the git tag
+__version__ = "1.7.2"  # the release build replaces this with the git tag
 REPO = "flosolcher/merit-hud"
 PRICES = None  # Prices(), created when online lookups are on
 POLL_MS = 1000
@@ -1903,12 +1903,23 @@ def write_session(state: State) -> Path | None:
         return None
 
 
+def _tasklist(filt: str) -> str | None:
+    """Windows `tasklist /FI filt` output, or None if it cannot run. Read as bytes and decoded
+    leniently: a German Windows answers "keine Aufgaben ... ausgeführt" in the OEM codepage,
+    and with text=True that undecodable "ü" made .stdout None (crash in 1.5.0 to 1.7.1)."""
+    import subprocess
+    try:
+        out = subprocess.run(["tasklist", "/FI", filt, "/NH"], capture_output=True,
+                             creationflags=0x08000000).stdout  # CREATE_NO_WINDOW
+    except OSError:
+        return None
+    return (out or b"").decode("ascii", "replace")
+
+
 def _pid_alive(pid: int) -> bool:
     if sys.platform == "win32":
-        import subprocess
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True,
-                             text=True, creationflags=0x08000000).stdout
-        return str(pid) in out
+        out = _tasklist(f"PID eq {pid}")
+        return out is None or str(pid) in out
     try:
         os.kill(pid, 0)
         return True
@@ -1953,14 +1964,8 @@ def claim_instance() -> None:
 
 def game_running() -> bool:
     if sys.platform == "win32":
-        import subprocess
-        try:
-            out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {GAME_EXE}", "/NH"],
-                                 capture_output=True, text=True,
-                                 creationflags=0x08000000).stdout  # CREATE_NO_WINDOW
-        except OSError:
-            return True
-        return GAME_EXE.lower() in out.lower()
+        out = _tasklist(f"IMAGENAME eq {GAME_EXE}")
+        return out is None or GAME_EXE.lower() in out.lower()
     needle = GAME_EXE.encode()
     if not os.path.isdir("/proc"):  # macOS (game under CrossOver/Whisky): ask ps
         import subprocess
