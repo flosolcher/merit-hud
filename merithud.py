@@ -2199,11 +2199,26 @@ def _write_shortcut(path: Path, flag: str) -> None:
     entry = ("[Desktop Entry]\nType=Application\nName=MeritHUD\n"
              "Comment=Powerplay and combat HUD overlay for Elite Dangerous\n"
              f"Exec={run}\nIcon=merithud\nTerminal=false\nCategories=Game;\n"
+             "StartupWMClass=MeritHUD\n"
              "Actions=hud;settings;quit;\n\n"
              f"[Desktop Action hud]\nName=Start HUD\nExec={cmd} --hud\n\n"
              f"[Desktop Action settings]\nName=Settings\nExec={cmd} --config\n\n"
              f"[Desktop Action quit]\nName=Stop HUD\nExec={cmd} --quit\n")
     path.write_text(entry)
+
+
+def refresh_menu_entry() -> None:
+    """Rewrite menu and autostart entries from older versions (no StartupWMClass) and draw
+    the icon if it is missing (Linux only)."""
+    if sys.platform != "linux":
+        return
+    menu, auto = _shortcut_paths()
+    for path, flag in ((menu, ""), (auto, "--hud")):
+        try:
+            if path.exists() and "StartupWMClass=" not in path.read_text():
+                _write_shortcut(path, flag)
+        except OSError:
+            pass
 
 
 def autostart_enabled() -> bool:
@@ -4216,6 +4231,10 @@ def run_overlay(args: argparse.Namespace, reader: JournalReader, state: State,
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl+C ends the process directly
     app = QApplication(sys.argv)
     app.setApplicationName("MeritHUD")
+    # Linux: the window's app id must name the menu entry, or docks and Alt+Tab show a generic
+    # icon ("python3") instead of MeritHUD's (Wayland app_id; X11 WM_CLASS via StartupWMClass)
+    app.setDesktopFileName("merithud")
+    refresh_menu_entry()
     app.setWindowIcon(draw_icon(64))
     shot = getattr(args, "screenshot", None)
     if mode in ("config", "launcher", "stats"):
