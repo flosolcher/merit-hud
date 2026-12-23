@@ -2198,7 +2198,9 @@ def _write_shortcut(path: Path, flag: str) -> None:
     run = f"{cmd} {flag}".strip()
     entry = ("[Desktop Entry]\nType=Application\nName=MeritHUD\n"
              "Comment=Powerplay and combat HUD overlay for Elite Dangerous\n"
-             f"Exec={run}\nIcon=merithud\nTerminal=false\nCategories=Game;\n"
+             # full path: a stale icon-theme.cache in ~/.local/share/icons/hicolor (made by
+             # another app) hides a themed "merithud" icon and GNOME shows a gear instead
+             f"Exec={run}\nIcon={icon}\nTerminal=false\nCategories=Game;\n"
              "StartupWMClass=MeritHUD\n"
              "Actions=hud;settings;quit;\n\n"
              f"[Desktop Action hud]\nName=Start HUD\nExec={cmd} --hud\n\n"
@@ -2215,7 +2217,8 @@ def refresh_menu_entry() -> None:
     menu, auto = _shortcut_paths()
     for path, flag in ((menu, ""), (auto, "--hud")):
         try:
-            if path.exists() and "StartupWMClass=" not in path.read_text():
+            text = path.read_text() if path.exists() else ""
+            if text and ("StartupWMClass=" not in text or "Icon=merithud\n" in text):
                 _write_shortcut(path, flag)
         except OSError:
             pass
