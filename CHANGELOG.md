@@ -2,6 +2,15 @@
 
 All notable changes to MeritHUD. Versions follow [semantic versioning](https://semver.org/).
 
+## [1.7.3] – 2026-12-24
+
+### Fixed
+- Windows: "Update in-game overlay" while Elite was running kept showing "Security validation
+  failure: maximum process tree depth exceeded!". The game holds the add-on file open; the copy
+  started with admin rights hit the same error and started another copy, again and again. The
+  copy with admin rights no longer starts another one, and the setup now says to close Elite
+  first.
+
 ## [1.7.2] – 2026-12-23
 
 ### Fixed

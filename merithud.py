@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-__version__ = "1.7.2"  # the release build replaces this with the git tag
+__version__ = "1.7.3"  # the release build replaces this with the git tag
 REPO = "flosolcher/merit-hud"
 PRICES = None  # Prices(), created when online lookups are on
 POLL_MS = 1000
@@ -421,6 +421,11 @@ DE = {
     "The in-game overlay in the game folder is from an older MeritHUD.":
         "Das Im-Spiel-Overlay im Spielordner stammt von einem älteren MeritHUD.",
     "Update in-game overlay": "Im-Spiel-Overlay aktualisieren",
+    "Close Elite first: the game keeps the add-on open while it runs.":
+        "Erst Elite schließen: Das Spiel hält das Add-on offen, solange es läuft.",
+    "A file in the game folder is in use (is Elite or its launcher still running?). Close it, then try again.":
+        "Eine Datei im Spielordner ist in Benutzung (läuft Elite oder sein Launcher noch?). "
+        "Schließen und nochmal versuchen.",
     "Copies what MeritHUD sees (game folder, display mode, ReShade, HUD) to paste in a chat or bug report.":
         "Kopiert, was MeritHUD sieht (Spielordner, Anzeigemodus, ReShade, HUD), zum Einfügen in "
         "einen Chat oder Fehlerbericht.",
@@ -3004,12 +3009,21 @@ def run_elevated(*flags: str) -> int:
     return code.value
 
 
-def setup_ingame(folder: Path, remove: bool = False) -> tuple[bool, str]:
-    """Install or remove, asking for admin rights on Windows when the folder needs them."""
+def setup_ingame(folder: Path, remove: bool = False,
+                 elevate: bool = True) -> tuple[bool, str]:
+    """Install or remove, asking for admin rights on Windows when the folder needs them.
+    elevate=False in the elevated copy itself: it must never start another one (a file locked
+    by the running game raised PermissionError there too, and each copy started the next until
+    the PyInstaller bootloader stopped at "maximum process tree depth exceeded")."""
+    if game_running():
+        return False, tr("Close Elite first: the game keeps the add-on open while it runs.")
     try:
         return True, (remove_ingame(folder) if remove else install_ingame(folder))
-    except PermissionError:
-        if sys.platform != "win32":
+    except PermissionError as e:
+        if getattr(e, "winerror", None) in (32, 33):  # sharing / lock violation: file in use
+            return False, tr("A file in the game folder is in use (is Elite or its launcher "
+                             "still running?). Close it, then try again.")
+        if sys.platform != "win32" or not elevate:
             return False, tr("No permission to write to {folder}.").format(folder=folder)
         code = run_elevated("--remove-ingame" if remove else "--setup-ingame", str(folder))
         if code == 0:
@@ -5432,7 +5446,7 @@ def main() -> None:
         if not target or not (target / GAME_EXE).is_file():
             sys.exit("game folder not found; give it: --setup-ingame \"<folder with "
                      f"{GAME_EXE}>\"")
-        ok, msg = setup_ingame(target, remove)
+        ok, msg = setup_ingame(target, remove, elevate=False)  # may be the elevated copy
         print(msg)
         if ok and not remove and sys.platform != "win32":
             print(proton_hint())
